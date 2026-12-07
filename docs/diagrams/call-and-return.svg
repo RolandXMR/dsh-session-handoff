@@ -1,0 +1,83 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 730" width="960" height="730" role="img" aria-labelledby="crTitle crDesc">
+  <title id="crTitle">Call and return between two top-level sessions: A sends a task, answers one approval, and receives the turn's final text.</title>
+  <desc id="crDesc">Sequence diagram. A delivers a peer message at hop 1; B claims it and runs a turn; an approval prompt is held for A and answered; the turn ends and its final text is reported back to A. Each step names the Host event behind it.</desc>
+
+  <!-- card: an explicit light panel so the dark strokes read on both GitHub themes -->
+  <rect x="0.5" y="0.5" width="959" height="729" rx="12" fill="#ffffff" stroke="#d8dee4"/>
+
+  <text x="40" y="32" font-family="sans-serif" font-size="15" font-weight="600" fill="#0f172a">Call and return between two top-level sessions</text>
+  <text x="40" y="52" font-family="sans-serif" font-size="11.5" fill="#475569">Six steps, top to bottom: the call, one approval prompt answered by A, and the turn&#8217;s final text returned.</text>
+
+  <!-- participants -->
+  <rect x="120" y="66" width="200" height="52" rx="8" fill="#f1f5f9" stroke="#94a3b8"/>
+  <text x="220" y="90" text-anchor="middle" font-family="sans-serif" font-size="14" font-weight="600" fill="#0f172a">Session A</text>
+  <text x="220" y="107" text-anchor="middle" font-family="sans-serif" font-size="11" fill="#475569">sender</text>
+  <rect x="650" y="66" width="200" height="52" rx="8" fill="#f1f5f9" stroke="#94a3b8"/>
+  <text x="750" y="90" text-anchor="middle" font-family="sans-serif" font-size="14" font-weight="600" fill="#0f172a">Session B</text>
+  <text x="750" y="107" text-anchor="middle" font-family="sans-serif" font-size="11" fill="#475569">target</text>
+
+  <!-- lifelines -->
+  <line x1="220" y1="118" x2="220" y2="572" stroke="#94a3b8" stroke-width="1.5" stroke-dasharray="5 4"/>
+  <line x1="750" y1="118" x2="750" y2="530" stroke="#94a3b8" stroke-width="1.5" stroke-dasharray="5 4"/>
+
+  <!-- 1. call -->
+  <circle cx="60" cy="172" r="10" fill="#eef2ff" stroke="#2563eb"/>
+  <text x="60" y="176" text-anchor="middle" font-family="sans-serif" font-size="11" fill="#1d4ed8">1</text>
+  <text x="485" y="156" text-anchor="middle" font-family="sans-serif" font-size="13" fill="#0f172a">session_send { session_id, text, wait_seconds }</text>
+  <line x1="220" y1="172" x2="740" y2="172" stroke="#111827" stroke-width="1.6"/>
+  <path d="M750,172 l-10,-4.5 l0,9 z" fill="#111827"/>
+  <text x="485" y="194" text-anchor="middle" font-family="monospace" font-size="11" fill="#334155">exchange opened first &#183; the message carries <tspan fill="#1d4ed8">hop 1</tspan> (A&#8217;s own turn is at hop 0)</text>
+
+  <!-- 2. claimed -->
+  <circle cx="60" cy="237" r="10" fill="#eef2ff" stroke="#2563eb"/>
+  <text x="60" y="241" text-anchor="middle" font-family="sans-serif" font-size="11" fill="#1d4ed8">2</text>
+  <rect x="615" y="213" width="270" height="48" rx="8" fill="#f8fafc" stroke="#94a3b8"/>
+  <text x="750" y="232" text-anchor="middle" font-family="sans-serif" font-size="12.5" font-weight="600" fill="#0f172a">turn N runs</text>
+  <text x="750" y="249" text-anchor="middle" font-family="monospace" font-size="10.5" fill="#334155">agent/inbox/claimed &#8594; running</text>
+
+  <!-- 3. request forwarded -->
+  <circle cx="60" cy="307" r="10" fill="#eef2ff" stroke="#2563eb"/>
+  <text x="60" y="311" text-anchor="middle" font-family="sans-serif" font-size="11" fill="#1d4ed8">3</text>
+  <text x="485" y="291" text-anchor="middle" font-family="sans-serif" font-size="13" fill="#0f172a">approval/request held for A; the user is not asked</text>
+  <line x1="750" y1="307" x2="230" y2="307" stroke="#2563eb" stroke-width="1.6" stroke-dasharray="6 5"/>
+  <path d="M220,307 l10,-4.5 l0,9 z" fill="#2563eb"/>
+  <text x="485" y="329" text-anchor="middle" font-family="monospace" font-size="11" fill="#334155">A&#8217;s waiting result: status "needs-input" plus the request</text>
+
+  <!-- 4. answer -->
+  <circle cx="60" cy="377" r="10" fill="#eef2ff" stroke="#2563eb"/>
+  <text x="60" y="381" text-anchor="middle" font-family="sans-serif" font-size="11" fill="#1d4ed8">4</text>
+  <text x="485" y="361" text-anchor="middle" font-family="sans-serif" font-size="13" fill="#0f172a">session_send { session_id, request_id, decision: "allow" }</text>
+  <line x1="220" y1="377" x2="740" y2="377" stroke="#111827" stroke-width="1.6"/>
+  <path d="M750,377 l-10,-4.5 l0,9 z" fill="#111827"/>
+  <text x="485" y="399" text-anchor="middle" font-family="monospace" font-size="11" fill="#334155">answered once: no "always allow" is offered to an agent</text>
+
+  <!-- 5. turn ends -->
+  <circle cx="60" cy="442" r="10" fill="#eef2ff" stroke="#2563eb"/>
+  <text x="60" y="446" text-anchor="middle" font-family="sans-serif" font-size="11" fill="#1d4ed8">5</text>
+  <rect x="615" y="418" width="270" height="48" rx="8" fill="#f8fafc" stroke="#94a3b8"/>
+  <text x="750" y="437" text-anchor="middle" font-family="sans-serif" font-size="12.5" font-weight="600" fill="#0f172a">B finishes the turn</text>
+  <text x="750" y="454" text-anchor="middle" font-family="monospace" font-size="10.5" fill="#334155">session/event &#183; turn/end { completed }</text>
+
+  <!-- 6. return -->
+  <circle cx="60" cy="517" r="10" fill="#eef2ff" stroke="#2563eb"/>
+  <text x="60" y="521" text-anchor="middle" font-family="sans-serif" font-size="11" fill="#1d4ed8">6</text>
+  <text x="485" y="501" text-anchor="middle" font-family="sans-serif" font-size="13" fill="#0f172a">reply: the final text of turn N is reported to A</text>
+  <line x1="750" y1="517" x2="230" y2="517" stroke="#111827" stroke-width="1.6"/>
+  <path d="M220,517 l10,-4.5 l0,9 z" fill="#111827"/>
+  <text x="485" y="539" text-anchor="middle" font-family="monospace" font-size="11" fill="#334155">status "completed" &#183; response &#183; <tspan fill="#1d4ed8">hop stays 0: a reply adds none</tspan></text>
+
+  <!-- where the result lands -->
+  <rect x="60" y="572" width="420" height="66" rx="8" fill="#f8fafc" stroke="#cbd5e1"/>
+  <text x="76" y="594" font-family="sans-serif" font-size="11" fill="#334155">Result reaches A as its tool result while it still waits;</text>
+  <text x="76" y="610" font-family="sans-serif" font-size="11" fill="#334155">otherwise as a [Reply from session &#8230;] message that wakes</text>
+  <text x="76" y="626" font-family="sans-serif" font-size="11" fill="#334155">a later turn, so it cannot feed the step that sent it.</text>
+
+  <!-- legend -->
+  <line x1="60" y1="672" x2="92" y2="672" stroke="#111827" stroke-width="1.6"/>
+  <path d="M100,672 l-9,-4 l0,8 z" fill="#111827"/>
+  <text x="110" y="676" font-family="sans-serif" font-size="11" fill="#475569">call or answer</text>
+  <line x1="300" y1="672" x2="332" y2="672" stroke="#2563eb" stroke-width="1.6" stroke-dasharray="6 5"/>
+  <path d="M340,672 l-9,-4 l0,8 z" fill="#2563eb"/>
+  <text x="350" y="676" font-family="sans-serif" font-size="11" fill="#475569">request forwarded to A</text>
+  <text x="620" y="676" font-family="monospace" font-size="11" fill="#475569">monospace = Host event</text>
+</svg>

@@ -1,29 +1,125 @@
 # dsh-session-handoff
 
-Session handoff and communication for [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness) (DSH 0.2.2-rc.5 and later 0.2.x).
+Hand work between [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness) (DSH) sessions: an agent in one top-level session gives another top-level session a task, answers that session's approval prompts and questions, and gets the turn's final text back — like a subagent, except both sides stay main sessions the user can open and continue.
 
-An agent in one session can:
+![Call and return between two sessions](docs/diagrams/call-and-return.svg)
 
-1. **Create** a new top-level session in a workspace, including a brand-new directory, and hand it a first message.
-2. **List** sessions and workspaces as structured rows, and **read** another session without waking it.
-3. **Send a task and get the result back, like a subagent.** The target's final response for the turn the message started returns to the sender: in the `session_send` result when it finishes within `wait_seconds`, otherwise as a message that wakes the sender. Failures and cancellations come back the same way.
-4. **Answer for the target.** While that turn runs, the target's tool approvals and questions (including `ask_user_question` and computer-use application access) go to the sender, which answers with `session_send` and `request_id`, or passes them to the user. A sender answers only with the access it already has, or when it asked with `accept_requests`.
-5. **Run commands** in another session: `/compact`, and **show or switch its model** (also at creation).
-6. **Archive, unarchive, or delete** another session. DSH itself only archives; delete also removes the session's files (to a trash folder by default).
+The design intent: **treat session-to-session interaction like a subagent interaction, but both sides are main agents — there is no sub concept.** `session_send` gives the target a turn and reports that turn's final text the way a subagent's result does; the difference is that the target keeps its sidebar entry, its history, and its own place in the user's workspace.
 
-It ships **6 agent tools** and **1 agent skill**:
+The plugin ships 6 agent tools and 1 agent skill: list, read, create, send, command, delete. The tools give the capability, the skill gives the procedure: only the skill's name and description sit in every prompt, so the detailed workflow costs nothing until an agent needs it.
 
-| Kind | Name | Purpose |
+## When to use this instead of a subagent
+
+| You need | A subagent (`subagent`, `send_message`) | These tools |
 |---|---|---|
-| tool | `session_list` | Structured list of sessions and workspaces |
-| tool | `session_read` | Read a session's recent messages without waking it; your unfinished messages and its requests for you |
-| tool | `session_create` | New session in a (new) workspace, optional first message that reports back |
-| tool | `session_send` | Send a task and get its result, failure, or requests back; answer a request with `request_id` |
+| Short work that needs none of the user's attention | lighter: one call, result in the same turn | overkill |
+| Work the user should watch, reopen, or finish by hand | invisible and disposable | a session that stays in the sidebar with its own history |
+| Work in another directory or workspace | inherits your cwd | `session_create` with its own `path` |
+| A conversation that already exists somewhere | starts empty | `session_read`, then `session_send` |
+
+A subagent is a child. These tools address peers, so nothing is inherited in either direction and every message has to stand on its own.
+
+## Quick start for an agent
+
+1. **List.** `session_list` returns rows of `{ id, title, workspaceId, cwd, running, updatedAt, archived, pinned }`, plus the workspaces when you pass no `workspace`. Filter with `query` (title or id), `status` (`any` / `running` / `idle`), `workspace` (id or path), and `include_archived`; page with `limit` (default 20) and `offset`. Your own row carries `isSelf: true`.
+2. **Read before you send.** `session_read { session_id, max_messages, before_seq, include_tools }` returns the newest messages without waking the target. It also returns `yourMessages` (messages of yours still in flight) and `pendingRequests` (that session's prompts waiting for your answer).
+3. **Send a task.** `session_send { session_id, text, wait_seconds }`. Write a self-contained message: the goal, the paths and facts it needs, and how it knows it is done. The target has none of your context.
+
+### Reading the result
+
+`status` comes before `response`:
+
+| `status` | Meaning | What to do |
+|---|---|---|
+| `completed` | the turn your message started ended; `response` is its last assistant text | use it |
+| `failed` | the turn ended in an error: `error`, optional `code`; `response` is its last text, if any | retry, read, or tell the user — it is not retried for you |
+| `cancelled` | the turn was aborted, the message was discarded, or the session went away | retry, or ask the user |
+| `needs-input` | it waits for you: `pendingRequests[]` holds its approvals and questions | answer with `request_id` (below) |
+| `queued` / `running` | queued behind its current turn, or running it; your wait ran out first | stop polling — the reply arrives as a message |
+| `delivered` | a one-way message (`notify: false`): nothing is reported | look later with `session_read` |
+
+`response` is the turn's last assistant text, cut at `maxReplyChars` (8000), with `responseTruncated: true` when it was. While you are still waiting, the result is your tool result; once the wait is over, the same result arrives as a `[Reply from session …]` message.
+
+### Choosing `wait_seconds`
+
+One question decides: **without this result, can my next step still make progress?**
+
+- **No** → pass a small wait (30–60 usually catches a fast answer), and keep going if it times out.
+- **Yes** → leave the default `0` and continue working. The reply then arrives as a message that wakes a **later turn**, so it cannot feed the reasoning of the step that sent it. `wait_seconds` is a convenience, not RPC.
+- A wait blocks this whole session, and two waits in one step run one after another, not in parallel. Never fan out with waits: send to each session with `0`.
+
+## Tools
+
+| Kind | Name | What it does |
+|---|---|---|
+| tool | `session_list` | Sessions and workspaces as structured rows |
+| tool | `session_read` | Another session's recent messages without waking it; your unfinished messages and its requests for you |
+| tool | `session_create` | A new session in a (possibly new) workspace, with an optional first message that reports back |
+| tool | `session_send` | Send a task and get its result, failure, or request back; answer a request with `request_id` |
 | tool | `session_command` | `compact`, or `model` (show or switch a session's model) |
 | tool | `session_delete` | Delete, archive, or unarchive a session (archived ones included) |
-| skill | `session-handoff` | Handoff workflow, result statuses, and request etiquette, loaded on demand |
+| skill | `session-handoff` | The handoff workflow, result statuses, and request etiquette, loaded on demand |
 
-The tools give the capability; the skill gives the procedure. Only the skill's name and description sit in every prompt, so the detailed workflow costs nothing until an agent needs it.
+### `session_send` arguments
+
+| Argument | Meaning |
+|---|---|
+| `session_id` | Target id from `session_list` or `session_create`. Required. |
+| `text` | The message. With `request_id`: the answer to a single question (an option label or free text). |
+| `mode` | `queue` (default) runs after the target's current turn; `steer` joins its running turn at the next step. |
+| `wait_seconds` | Wait up to this long for the result; capped by `maxWaitSeconds` (300). Default `0`: return at once. |
+| `notify` | Default `true`. `false` sends a one-way note that reports nothing back (`status: "delivered"`). |
+| `include_steps` | Also report its intermediate texts and tool calls (the newest 40). |
+| `accept_requests` | Answer that session's approval prompts and questions while it works on this message. Default `false`. |
+| `request_id` | Answer that session's pending request instead of sending a message. |
+| `decision` | With `request_id`, for an approval: `allow`, `deny`, or `human` (pass it to the user). |
+| `answers` | With `request_id`, for several questions: `[{ id, selected: ["label"], custom: "free text" }]`. |
+
+Each message is capped at `maxMessageChars` (8000); over that, shorten it or point at a file.
+
+### `session_delete` actions
+
+| `action` | What it does |
+|---|---|
+| `delete` (default) | Archives the session first, then moves its files to the trash (below). A running session is refused unless `stop_running: true`. `remove_empty_workspace: true` also unregisters the workspace when no session remains — its directory is never touched. |
+| `archive` | Reversible hide; also refuses a running session unless `stop_running: true`. |
+| `unarchive` | Puts an archived session back. |
+
+## Answering a target's requests
+
+While the turn your message started runs, the target's tool approvals and questions (including `ask_user_question` and computer-use "Allow … ?" prompts) are held for you instead of going straight to the user.
+
+You answer only within the authority you already have: your own session must already run with full file access (`danger-full-access`), or the message must have been sent with `accept_requests: true`. Otherwise the prompt goes to the user, exactly as it would without this plugin. Nothing widens along a chain of sessions, which is also how DSH delegates to a subagent: a child never gains approval rights its parent lacks.
+
+![Who answers a target's approval prompt or question](docs/diagrams/who-answers.svg)
+
+| Request | Reply |
+|---|---|
+| a tool approval, or a single approval prompt | `session_send { session_id, request_id, decision: "allow" }` (or `"deny"`, or `"human"`) |
+| one question | `session_send { session_id, request_id, text: "<option label or free text>" }` |
+| several questions | `session_send { session_id, request_id, answers: [{ id, selected: [...] }, ...] }` |
+
+`allow` is for this call or this session only: `always allow` is never offered to an agent, and a plan review never goes to one. Add `wait_seconds` to keep waiting for the final result after answering. Unanswered for `answerTimeoutSeconds` (600), or passed on with `"human"`, the prompt continues to the user. You cannot answer a request that belongs to another sender's task; the plugin refuses it.
+
+> **An agent is not the user.** A prompt arriving from a peer does not make a risky action routine. Allow a tool when it is the work that was asked for and nothing outside it; pass anything destructive, out of scope, or unclear to the user with `decision: "human"`. macOS Accessibility and Screen Recording are system settings no agent can grant.
+
+## Shared turns
+
+A steered message joins a turn that is already running, so one turn can carry messages from more than one sender. That turn's final text answers the turn, not one message: every result for that turn carries `sharedTurn: true` and `sharedWith` (the other message ids and their sending sessions), so the text is never mistaken for an answer written for one sender alone. A prompt raised in such a turn has no single owner, and the plugin does not guess one: it goes to the user.
+
+## Hops
+
+Every peer message carries a hop count on its first line (`[Message from session "Build" (session-…) via dsh-session-handoff · hop 1]`). Sending from a turn that was itself started by a hop-*n* message creates a hop-*n+1* message; the chain stops at `maxHops` (3), and the refusal says to answer in the conversation instead. A reply adds no hop — it is labelled with the hop level of the sender's own context — so call and return always fits. Answers to a pending request bypass the hop count.
+
+## Rate limits
+
+A sender may message each target once every `minSendIntervalSeconds` (10 s), and send at most `maxSendsPerMinute` (6) messages a minute in total; a refused send says how long to wait. Answers to requests bypass both limits. A retry of the same tool call returns the remembered result instead of sending twice — `session_create`'s first message is the one exception.
+
+## Delete and the trash
+
+DSH itself only archives, so `session_delete` builds on that: it archives first, so the session can never take another step, then flushes and detaches it, then moves the session's log directory, the log directories of its subagent sessions, `rewind-snapshots/<id>`, and `storages/session_projcache/sessions/<id>.json` into `~/.dsh/session-handoff-trash/<time>-<id>/`. The trash mirrors the DSH home layout, so restoring means moving the folders back under `~/.dsh` and restarting DSH.
+
+The trash keeps the newest 20 deletions and prunes older roots on the next delete, so it cannot grow without bound; `trashDeletedSessions: false` deletes permanently instead. A file that refuses to move does not abort the delete: the result is `partial`, `stuck[]` names the session, path, and error, and the session stays archived and listed so the delete can simply be repeated. The session's Agent may stay in memory until DSH restarts; the plugin hides it from its own tools, and DSH drops it on restart because its log is gone.
 
 ## Install
 
@@ -32,6 +128,8 @@ git clone https://github.com/RolandXMR/dsh-session-handoff
 ```
 
 Then in DSH: **Plugins → Add plugin → local directory**, and pick the clone. An agent with `plugin_manager` can run `install_bundle` with the absolute directory as `target`.
+
+Requires DSH 0.2.2-rc.5 and later 0.2.x (`engines.dsh` in `package.json`).
 
 ## How it works
 
@@ -42,11 +140,23 @@ Then in DSH: **Plugins → Add plugin → local directory**, and pick the clone.
 | Create | `workspaceRegistry.create(path)` then `sessionController.create({ workspaceId })` |
 | Send | `sessionController.resolveAgent`, then `agent.followup` / `agent.steer`, then `sessions.flush` (the same path the official scheduler uses) |
 | Result | Host events: `agent/inbox/claimed` (the message entered turn N), `session/event` (assistant text and tool calls of turn N, then `turn/end` with its reason), `agent/inbox/discarded`, `agent/disposed`, and `agent/status` idle as a safety net |
-| Requests | prepended listeners on the Host waterfalls `approval/request` and `user-questions/request`; a request from a target whose tracked turn runs is held and handed to the sender (in its waiting `session_send` result, or as a peer message), and resolved with its answer; on timeout, `decision: "human"`, a deleted sender, a one-way message, a sender without the access below, an ambiguous owner, or plugin unload it continues down the chain to the user |
+| Requests | prepended listeners on the Host waterfalls `approval/request` and `user-questions/request`; a request from a target whose tracked turn runs is held and handed to the sender (in its waiting `session_send` result, or as a peer message), and resolved with its answer; on timeout, `decision: "human"`, a deleted sender, a one-way message, a sender without the authority above, an ambiguous owner, a plan review, or plugin unload it continues down the chain to the user |
 | Report back | peer message to the sender: `steer` into its running turn, otherwise `followup`, which wakes it |
 | Compact | the command runtime's `/compact` in the target's scope, else `compaction.compactNow` |
 | Archive / unarchive | `workspaceRegistry.archiveSession(id, { stopActivity })` / `unarchiveSession` |
 | Delete | archive (gates further steps), `sessions.flush`, workspace `detachSession`, then move the log directories found through `sessionPersistence.locate` (the session and every subagent session below it) plus `rewind-snapshots/<id>` and `storages/session_projcache/sessions/<id>.json` to `~/.dsh/session-handoff-trash/<time>-<id>/`; optional `workspaceRegistry.delete` of a now-empty workspace |
+
+The exchange that follows one message ends at the `turn/end` of the turn that claimed it:
+
+| `turn/end` reason | `status` |
+|---|---|
+| `completed`, `max-tokens` (with a warning) | `completed` |
+| `error`, `blocked`, `interrupted` | `failed`, with `error` |
+| `aborted`, or the message discarded or never run | `cancelled` |
+
+Exchanges are kept in memory. A DSH restart or a plugin reload forgets them; a sender still waiting when the plugin unloads learns its message was cancelled, and held requests go to the user.
+
+A message whose turn ended without a reply is reported once and then dropped. DSH keeps it in the target's transcript with no reply of its own, so a later turn there can still act on it; the failed result therefore carries a `note`, and the next message from the same sender to that session opens with a line telling the target to treat the unanswered message as abandoned. A completed exchange clears that reminder.
 
 Design choices:
 
@@ -58,38 +168,51 @@ Design choices:
 
 `session_command` with `command: "model"` shows a session's model (`list_models: true` adds the available models by provider; `model` and `provider` then filter that list) or, with `action: "set"`, switches it: pass `model` (and `provider` when the id exists in several providers) and optionally `reasoning_effort`. `session_create` takes the same `provider`, `model`, and `reasoning_effort` for the new session. The switch records a `model/selection` event, exactly as the composer's model picker does, and takes effect from the session's next step; DSH adds its own model-switch notice to the conversation. Unlike the picker, it does not change the user's default model for new sessions.
 
-### Call and return
+## Configuration
 
-`session_send` opens an exchange for the message before delivering it, then follows the target through Host events. The exchange ends at the `turn/end` of the turn that claimed the message:
+These are the keys the bundle ships, in `cordis.patch.yml`; override them in the profile patch's `session-handoff` row:
 
-| `turn/end` reason | `status` |
+```yaml
+- id: session-handoff
+  name: 'dsh-session-handoff'
+  config:
+    allowedRoots: ['~']
+    allowCrossWorkspace: true
+    maxHops: 3
+    minSendIntervalSeconds: 10
+    maxSendsPerMinute: 6
+    maxWaitSeconds: 300
+    maxReplyChars: 8000
+    forwardRequests: true      # 0.4 name: allowAgentAnswers
+    answerTimeoutSeconds: 600
+    allowSessionDelete: true
+    trashDeletedSessions: true
+```
+
+Two more keys are read with defaults and can be added the same way: `maxMessageChars` (8000, one sent message) and `maxReadChars` (2000, per message in `session_read`).
+
+## Guards
+
+| Guard | Default |
 |---|---|
-| `completed`, `max-tokens` (with a warning) | `completed` |
-| `error`, `blocked`, `interrupted` | `failed`, with `error` |
-| `aborted`, or the message discarded or never run | `cancelled` |
-
-The result carries `response` (the last assistant text of that turn, cut at `maxReplyChars`) and, with `include_steps`, the intermediate texts and tool calls. While the sender waits, the result is its tool result; afterwards it is a `[Reply from session …]` message. The bracketed first line ends with the hop count of the message it answers (`· hop 1`), which is how a chain of new messages is counted; call and return does not add a hop. The limit itself is not written into the message.
-
-A turn can carry more than one sender's message: a `steer` joins the running turn. The turn's final text is then the answer to the turn, not to one message, so every result of that turn carries `sharedTurn: true` and the other messages in `sharedWith`. A prompt raised in such a turn has no single owner, and the plugin does not guess one: it goes to the user.
-
-Exchanges are kept in memory. A DSH restart or a plugin reload forgets them, and their held requests go to the user.
-
-A failed turn is reported once and then dropped. DSH keeps the message in the target's transcript with no reply of its own, so a later turn there can still act on it. The plugin therefore adds a `note` to a failed result, and the next message from the same sender to that session opens with a line telling the target to treat the unanswered message as abandoned. A completed exchange clears that reminder.
-
-### Who may answer a target's requests
-
-`forwardRequests` turns the forwarding on, but a sender answers only when it has the authority to do what it is approving:
-
-- its own session already runs with full file access (`sandboxPolicy`, `danger-full-access`), so answering cannot widen what it could do itself; or
-- it asked for the role with `accept_requests: true` on the message that started the turn.
-
-Otherwise the prompt goes to the user. There is no `always allow` in either case: a decision is for this call or this session only. This mirrors how DSH delegates to a subagent — the child does not gain approval rights the parent does not have.
-
-### Deleting sessions
-
-DSH 0.2.x has no session-delete API, only archive. `session_delete` archives first, so the session can never take another step, then moves its files out. The session's Agent may stay in memory until DSH restarts; the plugin hides it from its own tools, and DSH drops it on restart because its log is gone. To restore, move the folders from the trash back to the same place under `~/.dsh` and restart DSH.
-
-The trash keeps the newest 20 deletions (`~/.dsh/session-handoff-trash`) and prunes older roots on the next delete, so it cannot grow without bound. A file that refuses to move is reported in a `partial` result (`stuck`, with the path and the error) instead of aborting the delete: the session stays archived and listed, so the delete can simply be repeated.
+| Send to self, archived, or subagent sessions | refused |
+| Sessions in other workspaces | allowed (`allowCrossWorkspace`); set it to false to refuse, compared by real path |
+| Spacing per sender→target | 10 s |
+| Sends per sender per minute | 6 |
+| Hop limit for peer-message chains | 3 |
+| Retries of the same tool call | deduplicated |
+| Directory roots for `session_create` | `~` |
+| Create a missing directory | only with `create_directory: true` |
+| Approval prompts and questions during a turn your message started | come to a sender that has full file access or asked with `accept_requests` (`forwardRequests`); the user otherwise, and after `answerTimeoutSeconds` 600 |
+| Persistent grants ("Always allow") and plan reviews by an agent | never |
+| A prompt in a turn carrying more than one sender's message | the user decides; no sender is guessed |
+| Answering a request of another sender's task | refused |
+| Delete or archive your own session | refused |
+| Delete or archive a running session | refused unless `stop_running: true` |
+| Delete | on (`allowSessionDelete`); files go to a trash folder (`trashDeletedSessions`) |
+| Trash retention | the newest 20 deletions; older roots are pruned on the next delete |
+| Unregister the workspace on delete | only with `remove_empty_workspace: true`, and only when it has no other session; the directory is never touched |
+| Characters per sent message / per read message / per reported response | 8000 / 2000 / 8000 |
 
 ## Verified live (DSH 0.2.2-rc.5 Desktop, 2026-12-07)
 
@@ -124,57 +247,25 @@ The trash keeps the newest 20 deletions (`~/.dsh/session-handoff-trash`) and pru
 | Unanswered message after a failed turn | ok: the `ACCOUNT_QUOTA` failure carried the new `note`; the next message's frame carried "treat it as abandoned", that turn answered only the new instruction, and the message after it had no such line |
 | Approval forwarding | ok before this restart: a sandbox-escalation approval came back as `needs-input`, `decision: "deny"` reached the target, and it reported the file was not created. Not reproducible afterwards, because new sessions inherit `danger-full-access` and never ask |
 
-## Guards
-
-| Guard | Default |
-|---|---|
-| Send to self, archived, or subagent sessions | refused |
-| Sessions in other workspaces | allowed (`allowCrossWorkspace`); set it to false to refuse |
-| Spacing per sender→target | 10 s |
-| Sends per sender per minute | 6 |
-| Hop limit for peer-message chains | 3 |
-| Retries of the same tool call | deduplicated |
-| Directory roots for `session_create` | `~` |
-| Create a missing directory | only with `create_directory: true` |
-| Approval prompts and questions during a turn your message started | come to a sender that has full file access or asked with `accept_requests` (`forwardRequests`); the user otherwise, and after `answerTimeoutSeconds` 600 |
-| Persistent grants ("Always allow") and plan reviews by an agent | never |
-| A prompt in a turn carrying more than one sender's message | the user decides; no sender is guessed |
-| Answering a request of another sender's task | refused |
-| Delete or archive your own session | refused |
-| Delete or archive a running session | refused unless `stop_running: true` |
-| Delete | on (`allowSessionDelete`); files go to a trash folder (`trashDeletedSessions`) |
-| Trash retention | the newest 20 deletions; older roots are pruned on the next delete |
-| Unregister the workspace on delete | only with `remove_empty_workspace: true`, and only when it has no other session; the directory is never touched |
-| Characters per sent message / per read message / per reported response | 8000 / 2000 / 8000 |
-
-## Configuration
-
-Override in the profile's `cordis.patch.yml` row `session-handoff`:
-
-```yaml
-- id: session-handoff
-  name: 'dsh-session-handoff'
-  config:
-    allowedRoots: ['~']
-    allowCrossWorkspace: true
-    maxHops: 3
-    minSendIntervalSeconds: 10
-    maxSendsPerMinute: 6
-    maxWaitSeconds: 300
-    maxMessageChars: 8000
-    maxReadChars: 2000
-    maxReplyChars: 8000
-    forwardRequests: true      # 0.4 name: allowAgentAnswers
-    answerTimeoutSeconds: 600
-    allowSessionDelete: true
-    trashDeletedSessions: true
-```
+The 0.6.0 behaviour — answering only with the access you have, and labelling a result from a shared turn — is covered by `npm run check`, which drives both request waterfalls and the turn events against mocked Host services.
 
 ## Develop
 
 ```sh
 npm run check   # syntax check + offline smoke test with mocked Host services
 ```
+
+No CI: the check is the test.
+
+## For agents
+
+- **A message is all the target gets.** It has none of your context, and you have none of its history except what `session_read` returns. State the goal, the paths, the facts, and how it knows it is done.
+- **A reply wakes a later turn.** `wait_seconds` is a convenience, not RPC: with the default `0` the answer arrives as a message, so it cannot change the reasoning of the step that sent it. Ask yourself: without this result, can my next step still make progress?
+- **Read `status` first.** `completed`, `failed`, `cancelled`, `needs-input`, `queued`, `running`, and `delivered` are different outcomes; a failed turn is not retried for you, and a cancelled message never ran.
+- **Answer requests within the access you have.** Only a sender with full file access or `accept_requests: true` is offered the target's prompts. Grant what the task needs, and pass the rest to the user with `decision: "human"`.
+- **Spend hops deliberately.** A peer-message chain stops at 3 hops (`maxHops`); buy depth only when the work truly belongs in another session.
+
+The procedure lives in [`skills/session-handoff/SKILL.md`](skills/session-handoff/SKILL.md), which DSH loads on demand; [`docs/DETAIL.md`](docs/DETAIL.md) is the short reference the plugin's detail page links to.
 
 ## License
 
