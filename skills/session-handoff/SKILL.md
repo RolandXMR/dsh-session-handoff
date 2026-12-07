@@ -85,7 +85,7 @@ Unless it says no reply is expected, your final response is forwarded to that pe
 ## Limits
 
 - No sending to archived sessions, subagent sessions, or yourself. No archiving or deleting yourself.
-- Rate limits: one message per target every 10 seconds and 6 per minute by default. Answers to requests are not limited.
+- Rate limits: 10 seconds between messages to the same target, and 6 messages per minute in total, per sender. Answers to requests are not limited, and neither count against the hop budget.
 - A chain of sessions messaging each other stops at 3 hops (`maxHops`); a reply does not add a hop, so calling and returning is always allowed.
 - Results and requests are tracked in memory: after a DSH restart or plugin reload, check with `session_read`.
 - New workspaces only under the configured `allowedRoots` (default: the home directory).
