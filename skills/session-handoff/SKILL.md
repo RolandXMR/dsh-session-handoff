@@ -1,11 +1,11 @@
 ---
 name: session-handoff
-description: Hand work to another DSH session or coordinate with one, using the session_list, session_read, session_create, session_send, session_command, and session_delete tools. Use when the user asks to hand off, continue elsewhere, start a parallel session in another workspace, check on or message another session, run /goal or /compact in another session, or archive or delete one.
+description: Hand work to another DSH session or coordinate with one, using the session_list, session_read, session_create, session_send, session_command, session_respond, and session_delete tools. Use when the user asks to hand off, continue elsewhere, start a parallel session in another workspace, check on or message another session, run /goal or /compact in another session, answer another session's approval prompts, or archive or delete one.
 ---
 
 # Session handoff
 
-Six tools act on other top-level sessions. They are not subagents: a session you create or message keeps running on its own, and the user can open and continue it from the sidebar.
+Seven tools act on other top-level sessions. They are not subagents: a session you create or message keeps running on its own, and the user can open and continue it from the sidebar.
 
 | Tool | Use it to |
 |---|---|
@@ -13,7 +13,8 @@ Six tools act on other top-level sessions. They are not subagents: a session you
 | `session_read` | Read what another session said, without waking it. |
 | `session_create` | Start a new session in a workspace, optionally in a new directory, with a first message. |
 | `session_send` | Message another session. It wakes the session and starts a turn. |
-| `session_command` | Compact another session, or show, set, edit, or clear its goal. |
+| `session_command` | Compact another session; show, set, edit, or clear its goal; or set who answers its prompts (`answerer`). |
+| `session_respond` | Answer an approval prompt or question from a session you manage. |
 | `session_delete` | Delete, archive, or unarchive another session. |
 
 ## Choose the right mechanism
@@ -48,6 +49,16 @@ Six tools act on other top-level sessions. They are not subagents: a session you
 - Goal `set` fails when the target already has an unfinished goal; use `edit` or `clear` first.
 - Goal `pause` and `resume` are off by default, because DSH lets only a human pause or resume a goal. Ask the user to do it in that session.
 - You cannot use these tools on your own session. For your own goal, use the built-in goal tools.
+
+## Answer for sessions you manage
+
+- A session you create with `session_create` is managed by you: its tool approvals and questions (including computer-use "Allow … ?" prompts) come to you instead of the user. Pass `answerer: "human"` when the user wants to approve things in that session themselves.
+- A request arrives as a message starting `[Session … needs an answer from you · via session-handoff · request …]`, or as `pendingRequests` with `waitResult: "needs-answer"` when you were waiting on that session.
+- Answer with `session_respond`: `decision: "allow"` or `"deny"` for approvals; `answer` (an option label or free text) or `answers` for questions.
+- Allow only what the user's task needs: you are answering with the user's trust. Deny or use `decision: "human"` for anything destructive, outside the task, or that you are unsure about.
+- `"always"` (persistent grants) is off by default. Requests you do not answer go to the user after the timeout.
+- macOS Accessibility and Screen Recording are system settings; no agent can grant them. Tell the user.
+- After answering, the session continues on its own; wait again with `session_read` or a later `session_send` if you need its result.
 
 ## Archive and delete
 

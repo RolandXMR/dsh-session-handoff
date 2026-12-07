@@ -2,10 +2,13 @@
  * dsh-session-handoff — let an agent find, read, create, message, and run
  * commands in other DeepSeek Harness sessions.
  *
- * Six tools, registered once on the Host and admitted only for top-level
+ * Seven tools, registered once on the Host and admitted only for top-level
  * sessions (subagents never see them):
  *   session_list, session_read, session_create, session_send, session_command,
- *   session_delete
+ *   session_respond, session_delete
+ *
+ * A session can be managed by another: its approval prompts and questions go
+ * to the managing agent first (lib/answerer.js), then to the user.
  *
  * A bundled skill (`skills/session-handoff/SKILL.md`) carries the handoff
  * workflow, so the tools stay short and the instructions load on demand.
@@ -18,6 +21,7 @@ import { listSessions, readSession } from './lib/sessions.js'
 import { SendLedger, createSession, deliver } from './lib/delivery.js'
 import { runCommand } from './lib/command.js'
 import { removeSession } from './lib/remove.js'
+import { AnswerBroker } from './lib/answerer.js'
 
 export const name = 'dsh-session-handoff'
 export const inject = ['tools']
@@ -48,7 +52,7 @@ function tool({ name: toolName, description, params, run }) {
   }
 }
 
-function createTools(ctx, config, ledger) {
+function createTools(ctx, config, ledger, broker) {
   return [
     tool({
       name: 'session_list',
@@ -61,7 +65,7 @@ function createTools(ctx, config, ledger) {
         limit: { type: 'integer', description: 'Default 20.' },
         offset: { type: 'integer', description: 'Default 0.' },
       },
-      run: (args, exec) => listSessions(ctx, callerOf(exec), args, exec.signal),
+      run: (args, exec) => listSessions(ctx, callerOf(exec), args, exec.signal, broker),
     }),
     tool({
       name: 'session_read',
@@ -72,7 +76,7 @@ function createTools(ctx, config, ledger) {
         before_seq: { type: 'integer', description: 'nextBeforeSeq from the previous page.' },
         include_tools: { type: 'boolean', description: 'Also list tool calls as one-line summaries. Default false.' },
       },
-      run: (args, exec) => readSession(ctx, callerOf(exec), args, config, exec.signal),
+      run: (args, exec) => readSession(ctx, callerOf(exec), args, config, exec.signal, broker),
     }),
     tool({
       name: 'session_create',
@@ -85,8 +89,9 @@ function createTools(ctx, config, ledger) {
         preset: { type: 'string', description: 'Agent preset id for the new session, such as "standard" or "ptc". Overrides inherit_preset.' },
         inherit_preset: { type: 'boolean', description: 'Use this session\'s agent preset when preset is not set. Default true.' },
         wait_seconds: { type: 'integer', description: 'With message: wait this long for the first reply. Default 0.' },
+        answerer: { type: 'string', enum: ['creator', 'human'], description: 'Who answers the new session\'s approval prompts and questions: creator (you, via session_respond; unanswered ones go to the user after a timeout) or human. Default creator.' },
       },
-      run: (args, exec) => createSession(ctx, callerOf(exec), ledger, config, args, exec),
+      run: (args, exec) => createSession(ctx, callerOf(exec), ledger, config, args, exec, broker),
     }),
     tool({
       name: 'session_send',
@@ -97,19 +102,44 @@ function createTools(ctx, config, ledger) {
         mode: { type: 'string', enum: ['queue', 'steer'], description: 'queue (default) runs after the target\'s current turn; steer joins its running turn at the next step.' },
         wait_seconds: { type: 'integer', description: 'Wait this long for the reply and return it. Default 0 (return at once).' },
       },
-      run: (args, exec) => deliver(ctx, callerOf(exec), ledger, config, args, exec),
+      run: (args, exec) => deliver(ctx, callerOf(exec), ledger, config, args, exec, broker),
     }),
     tool({
       name: 'session_command',
-      description: 'Run a session command in another session: compact its history, or show, set, edit, clear, pause, or resume its goal.',
+      description: 'Run a session command in another session: compact its history; show, set, edit, clear, pause, or resume its goal; or show, set (to you), or clear who answers its approval prompts and questions (answerer).',
       params: {
         session_id: { type: 'string', required: true, description: 'Id from session_list.' },
-        command: { type: 'string', enum: ['goal', 'compact'], required: true },
-        action: { type: 'string', enum: ['show', 'set', 'edit', 'clear', 'pause', 'resume'], description: 'Goal action. Default show. Pause and resume need allowGoalPauseResume.' },
+        command: { type: 'string', enum: ['goal', 'compact', 'answerer'], required: true },
+        action: { type: 'string', enum: ['show', 'set', 'edit', 'clear', 'pause', 'resume'], description: 'Goal or answerer action. Default show. Goal pause and resume need allowGoalPauseResume; answerer takes show, set, clear.' },
         objective: { type: 'string', description: 'Goal objective for set or edit.' },
         max_goal_rounds: { type: 'integer', description: 'Goal round cap for set or edit.' },
       },
-      run: (args, exec) => runCommand(ctx, callerOf(exec), args, config, exec.signal),
+      run: (args, exec) => runCommand(ctx, callerOf(exec), args, config, exec.signal, broker),
+    }),
+    tool({
+      name: 'session_respond',
+      description: 'Answer an approval prompt or question that a session you manage is waiting on (you created it, or set yourself as its answerer). Requests arrive as messages or as pendingRequests in session_send, session_create, or session_read results.',
+      params: {
+        session_id: { type: 'string', required: true, description: 'The session that asked.' },
+        request_id: { type: 'string', description: 'Request id; optional when the session has exactly one pending request.' },
+        decision: { type: 'string', enum: ['allow', 'deny', 'always', 'human'], description: 'For a tool approval or an approval prompt. always needs allowPersistentGrants. human passes the request to the user.' },
+        answer: { type: 'string', description: 'For a single question: an option label, or free text.' },
+        answers: {
+          type: 'array',
+          description: 'For several questions: one item per question id.',
+          items: {
+            type: 'object',
+            additionalProperties: false,
+            properties: {
+              id: { type: 'string' },
+              selected: { type: 'array', items: { type: 'string' }, description: 'Option labels.' },
+              custom: { type: 'string', description: 'Free-text answer.' },
+            },
+            required: ['id'],
+          },
+        },
+      },
+      run: async (args, exec) => broker.respond(callerOf(exec), args),
     }),
     tool({
       name: 'session_delete',
@@ -120,17 +150,19 @@ function createTools(ctx, config, ledger) {
         stop_running: { type: 'boolean', description: 'Stop a running turn, its subagents, jobs, and schedules first instead of refusing. Default false.' },
         remove_empty_workspace: { type: 'boolean', description: 'Delete only: also unregister the workspace when no session remains in it. Its directory is not touched. Default false.' },
       },
-      run: (args, exec) => removeSession(ctx, callerOf(exec), args, config, exec.signal),
+      run: (args, exec) => removeSession(ctx, callerOf(exec), args, config, exec.signal, broker),
     }),
   ]
 }
 
-/** Register the six tools for top-level sessions. */
+/** Register the seven tools for top-level sessions, and the agent answerer. */
 export function apply(ctx, rawConfig) {
   const config = readConfig(rawConfig)
   const ledger = new SendLedger()
+  const broker = new AnswerBroker(ctx, config)
+  broker.install()
   const when = ({ agent }) => agent !== undefined && isTopLevel(agent)
-  for (const definition of createTools(ctx, config, ledger)) {
+  for (const definition of createTools(ctx, config, ledger, broker)) {
     ctx.effect(() => ctx.tools.register(definition, { when }), `session-handoff: ${definition.name}`)
   }
 }

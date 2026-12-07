@@ -1,6 +1,6 @@
 # DSH bundle patch for dsh-session-handoff.
 #
-# Row 1 mounts the Host plugin that registers the six session tools.
+# Row 1 mounts the Host plugin that registers the seven session tools and the agent answerer.
 # Row 2 mounts a dedicated skill provider whose only root is this package's
 # bundled skills/ directory, resolved from the installed package identity.
 - insert:
@@ -16,6 +16,10 @@
         allowGoalPauseResume: false
         allowSessionDelete: true
         trashDeletedSessions: true
+        allowAgentAnswers: true
+        defaultAnswerer: creator
+        answerTimeoutSeconds: 600
+        allowPersistentGrants: false
     - id: session-handoff-skill
       name: '@deepseek-ai/dsh-skill-filesystem'
       config:

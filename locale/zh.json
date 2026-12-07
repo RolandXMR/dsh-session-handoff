@@ -1,7 +1,7 @@
 {
   "meta": {
     "title": "会话交接",
-    "description": "让智能体列出、读取、新建其他会话（包括在新工作区中新建）、向其发消息，在其中执行 /goal 或 /compact，并可归档或删除会话。为顶层会话提供 6 个工具和 session-handoff 技能。",
+    "description": "让智能体列出、读取、新建其他会话（包括在新工作区中新建）、向其发消息，在其中执行 /goal 或 /compact，代为回答其审批与提问，并可归档或删除会话。为顶层会话提供 7 个工具和 session-handoff 技能。",
     "detail": "docs/DETAIL.md"
   }
 }

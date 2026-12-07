@@ -34,6 +34,7 @@ const services = {
       { sessionId: 'session-old', updatedAt: 1, running: false, blank: false, cwd: '/w/two' },
       { sessionId: 'session-c', updatedAt: 4, running: false, blank: false, origin: 'subagent', cwd: '/w/two' },
       { sessionId: 'session-blank', updatedAt: 5, running: false, blank: true },
+      ...(agents['session-new'] ? [{ sessionId: 'session-new', updatedAt: 0, running: false, blank: false, cwd: '/tmp' }] : []),
     ] }),
     resolveAgent: async id => (agents[id] ? { agent: agents[id] } : { error: { message: 'not found' } }),
     events: async () => ({ hasMore: true, records: [
@@ -66,14 +67,29 @@ const services = {
     pause: () => { throw new Error('should be refused') },
   },
 }
+// A fake DSH home so the answerer store and delete never touch ~/.dsh.
+const home = mkdtempSync(join(tmpdir(), 'dsh-home-'))
+mkdirSync(join(home, 'sessions'), { recursive: true })
+const logDir = id => join(home, 'sessions', '--w-two--', id)
+services.sessionPersistence = {
+  list: async () => [],
+  locate: header => ({ kind: 'jsonl', path: join(logDir(header.id), 'session.v4.jsonl.zstd') }),
+}
 const tools = new Map()
+const hooks = {}
 const ctx = {
   get: name => services[name],
   effect: fn => fn(),
+  on: (name, fn, prepend) => { (hooks[name] ??= [])[prepend ? 'unshift' : 'push'](fn); return () => {} },
   tools: { register: (def, opts) => { tools.set(def.name, { def, opts }); return () => {} } },
 }
+const waterfall = (name, request, inner) => {
+  const chain = [...(hooks[name] ?? [])]
+  const dispatch = () => { const fn = chain.shift(); return fn === undefined ? inner() : fn(request, dispatch) }
+  return dispatch()
+}
 apply(ctx, { allowedRoots: [tmpdir(), '~'], minSendIntervalSeconds: 10 })
-assert.deepEqual([...tools.keys()].sort(), ['session_command', 'session_create', 'session_delete', 'session_list', 'session_read', 'session_send'])
+assert.deepEqual([...tools.keys()].sort(), ['session_command', 'session_create', 'session_delete', 'session_list', 'session_read', 'session_respond', 'session_send'])
 assert.equal(tools.get('session_list').opts.when({ agent: C }), false, 'hidden from subagents')
 assert.equal(tools.get('session_list').opts.when({ agent: A }), true)
 
@@ -132,6 +148,75 @@ assert.equal(created.workspace.created, true)
 assert.equal(created.sessionId, 'session-new')
 assert.equal(created.delivered, true, JSON.stringify(created))
 assert.equal(created.agentPreset, 'standard')
+assert.equal(created.answerer, 'you', 'creator answers by default')
+assert.ok(existsSync(join(home, 'storages', 'session-handoff-answerers.json')), 'delegation persisted in the DSH home')
+assert.equal((await call('session_list', { query: 'session-new' })).total >= 0, true)
+
+// Answerer: a tool approval in the managed session goes to its creator.
+const N = agents['session-new']
+const sentBefore = delivered.length
+const approval = waterfall('approval/request', { agent: N, toolName: 'bash', reason: 'needs network' }, async () => 'human-said')
+await new Promise(resolve => setTimeout(resolve, 10))
+const notice = delivered.slice(sentBefore).find(item => item.to === 'session-a')
+assert.ok(notice, 'manager notified')
+assert.match(notice.m.content[0].text, /needs an answer from you/)
+assert.equal(notice.m.source.senderSessionId, 'session-new')
+const pendingNow = (await call('session_read', { session_id: 'session-new' })).pendingRequests
+assert.equal(pendingNow.length, 1)
+await assert.rejects(call('session_respond', { session_id: 'session-new', decision: 'allow' }, D), /Only the managing session/)
+assert.equal((await call('session_respond', { session_id: 'session-new', decision: 'allow' })).outcome, 'allowed-once')
+assert.equal(await approval, 'allowed-once')
+
+// A computer-use style approval question: allow for this session; "always" is refused by default.
+const cuaQuestion = () => waterfall('user-questions/request', { agent: N, questions: [{
+  id: 'cua-app-access', question: 'Allow computer use to control X?', detail: 'scope',
+  options: [{ label: 'Allow for this session' }, { label: 'Deny' }, { label: 'Always allow' }],
+  intent: { kind: 'approval', approve: 'Allow for this session', reject: 'Deny', always: 'Always allow' },
+}] }, async () => ({ answers: [{ id: 'cua-app-access', selected: ['Deny'] }] }))
+const q1 = cuaQuestion()
+await new Promise(resolve => setTimeout(resolve, 10))
+await assert.rejects(call('session_respond', { session_id: 'session-new', decision: 'always' }), /Persistent grants are off/)
+await assert.rejects(call('session_respond', { session_id: 'session-new', answer: 'sure, go ahead' }), /approval prompt/)
+await call('session_respond', { session_id: 'session-new', decision: 'allow' })
+assert.deepEqual(await q1, { answers: [{ id: 'cua-app-access', selected: ['Allow for this session'] }] })
+const q2 = cuaQuestion()
+await new Promise(resolve => setTimeout(resolve, 10))
+assert.equal((await call('session_respond', { session_id: 'session-new', decision: 'human' })).status, 'passed-to-user')
+assert.deepEqual(await q2, { answers: [{ id: 'cua-app-access', selected: ['Deny'] }] }, 'human answer path')
+
+// Ordinary questions: option label or free text.
+const q3 = waterfall('user-questions/request', { agent: N, questions: [{ id: 'q', question: 'Which DB?', options: [{ label: 'sqlite' }, { label: 'postgres' }] }] }, async () => 'unused')
+await new Promise(resolve => setTimeout(resolve, 10))
+await call('session_respond', { session_id: 'session-new', answer: 'postgres' })
+assert.deepEqual(await q3, { answers: [{ id: 'q', selected: ['postgres'] }] })
+
+// A manager blocked waiting on its session gets the request in the wait result instead of a deadlock.
+assert.equal((await call('session_command', { session_id: 'session-b', command: 'answerer', action: 'set' }, D)).answerer, 'you')
+assert.equal((await call('session_command', { session_id: 'session-b', command: 'answerer' }, A)).answerer, 'session-d')
+const realWait = services.sessionController.wait
+services.sessionController.wait = (_req, signal) => new Promise((_, reject) => signal.addEventListener('abort', () => reject(signal.reason), { once: true }))
+const toD = delivered.length
+const waiting = call('session_send', { session_id: 'session-b', text: 'do the thing', wait_seconds: 30 }, D)
+await new Promise(resolve => setTimeout(resolve, 20))
+const heldForD = waterfall('approval/request', { agent: B, toolName: 'write_file' }, async () => 'human-said')
+const early = await waiting
+assert.equal(early.waitResult, 'needs-answer', JSON.stringify(early))
+assert.equal(early.pendingRequests[0].tool, 'write_file')
+assert.equal(delivered.slice(toD).some(item => item.to === 'session-d'), false, 'no duplicate notice to a waiting manager')
+await call('session_respond', { session_id: 'session-b', request_id: early.pendingRequests[0].requestId, decision: 'deny' }, D)
+assert.equal(await heldForD, 'rejected')
+services.sessionController.wait = realWait
+assert.equal((await call('session_command', { session_id: 'session-b', command: 'answerer', action: 'clear' }, D)).answerer, 'human')
+
+// Sessions without a manager ask the human as before.
+assert.equal(await waterfall('approval/request', { agent: B, toolName: 'bash' }, async () => 'human-said'), 'human-said')
+// Cancellation while held.
+const aborter = new AbortController()
+const cancelled = waterfall('approval/request', { agent: N, toolName: 'bash', signal: aborter.signal }, async () => 'human-said')
+await new Promise(resolve => setTimeout(resolve, 10))
+aborter.abort()
+assert.equal(await cancelled, 'cancelled')
+assert.equal((await call('session_read', { session_id: 'session-new' })).pendingRequests, undefined)
 const ptc = await call('session_create', { path: dir, preset: 'ptc' })
 assert.equal(ptc.agentPreset, 'ptc')
 
@@ -156,8 +241,6 @@ assert.equal((await call('session_command', { session_id: 'session-b', command: 
 await assert.rejects(call('session_command', { session_id: 'session-a', command: 'compact' }), /own session/)
 
 // session_delete against a fake DSH home: <home>/sessions/<project>/session-<id>/
-const home = mkdtempSync(join(tmpdir(), 'dsh-home-'))
-const logDir = id => join(home, 'sessions', '--w-two--', id)
 for (const id of ['session-b', 'session-old', 'session-sub', 'session-subsub']) {
   mkdirSync(logDir(id), { recursive: true })
   writeFileSync(join(logDir(id), 'session.v4.jsonl.zstd'), 'x')
@@ -172,10 +255,7 @@ const headers = [
   { id: 'session-subsub', cwd: '/w/two', origin: 'subagent', parentSession: 'session-sub' },
   { id: 'session-other', cwd: '/w/two', origin: 'subagent', parentSession: 'session-a' },
 ]
-services.sessionPersistence = {
-  list: async () => headers.map(header => ({ header })),
-  locate: header => ({ kind: 'jsonl', path: join(logDir(header.id), 'session.v4.jsonl.zstd') }),
-}
+services.sessionPersistence.list = async () => headers.map(header => ({ header }))
 const registry = services.workspaceRegistry
 const detached = []
 registry.archiveSession = async (id, options) => {

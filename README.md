@@ -8,9 +8,10 @@ An agent in one session can:
 2. **List** sessions and workspaces as structured rows.
 3. **Read** another session, and **send** it a message that starts a turn even when it is idle.
 4. **Run commands** in another session: `/compact`, and `/goal` show, set, edit, clear (pause and resume are opt-in).
-5. **Archive, unarchive, or delete** another session. DSH itself only archives; delete also removes the session's files (to a trash folder by default).
+5. **Answer for** a session it handed work to: that session's tool approvals and questions (for example computer-use application access) go to the creating agent first, and to the user only if the agent does not answer.
+6. **Archive, unarchive, or delete** another session. DSH itself only archives; delete also removes the session's files (to a trash folder by default).
 
-It ships **6 agent tools** and **1 agent skill**:
+It ships **7 agent tools** and **1 agent skill**:
 
 | Kind | Name | Purpose |
 |---|---|---|
@@ -18,7 +19,8 @@ It ships **6 agent tools** and **1 agent skill**:
 | tool | `session_read` | Read a session's recent messages without waking it |
 | tool | `session_create` | New session in a (new) workspace, optional first message |
 | tool | `session_send` | Peer message that wakes the target; optional wait for reply |
-| tool | `session_command` | `compact`, or `goal` actions |
+| tool | `session_command` | `compact`, `goal` actions, or `answerer` (who answers a session's prompts) |
+| tool | `session_respond` | Answer a managed session's approval prompt or question |
 | tool | `session_delete` | Delete, archive, or unarchive a session (archived ones included) |
 | skill | `session-handoff` | Handoff workflow and peer-message etiquette, loaded on demand |
 
@@ -43,6 +45,7 @@ Then in DSH: **Plugins → Add plugin → local directory**, and pick the clone.
 | Wait | `sessionController.wait({ afterSeq })` |
 | Compact | `compaction.compactNow` |
 | Goal | `goals.get / create / edit / clear / pause / resume` |
+| Agent answerer | prepended listeners on the Host waterfalls `approval/request` and `user-questions/request`; a request from a managed session is held, handed to the manager (peer message, or the result of a `session_send`/`session_create` wait the manager is blocked in), and resolved with its `session_respond` answer; on timeout, `decision: "human"`, an unreachable manager, or plugin unload it continues down the chain to the user |
 | Archive / unarchive | `workspaceRegistry.archiveSession(id, { stopActivity })` / `unarchiveSession` |
 | Delete | archive (gates further steps), `sessions.flush`, workspace `detachSession`, then move the log directories found through `sessionPersistence.locate` (the session and every subagent session below it) plus `rewind-snapshots/<id>` and `storages/session_projcache/sessions/<id>.json` to `~/.dsh/session-handoff-trash/<time>-<id>/`; optional `workspaceRegistry.delete` of a now-empty workspace |
 
@@ -70,6 +73,12 @@ Design choices:
 | `include_archived` on `session_list`; `session_read` of an archived session | ok |
 | Code reload after editing the linked package | ok: toggle the plugin off and on in Plugins (no restart needed once installed) |
 
+### Agent answerer
+
+A session created with `session_create` is managed by its creator unless `answerer: "human"` is passed; `session_command` with `command: "answerer"` sets, shows, or clears this for any session. The managing agent receives each approval prompt or question as a message (or in its pending wait result) and answers with `session_respond`. The user sees nothing unless the agent passes the request on or does not answer within `answerTimeoutSeconds` (600). Persistent grants such as computer-use "Always allow" stay with the user unless `allowPersistentGrants` is on. Operating-system permissions (macOS Accessibility, Screen Recording) are outside DSH and still need the user once.
+
+The delegation map is stored in `~/.dsh/storages/session-handoff-answerers.json`.
+
 ### Deleting sessions
 
 DSH 0.2.x has no session-delete API, only archive. `session_delete` archives first, so the session can never take another step, then moves its files out. The session's Agent may stay in memory until DSH restarts; the plugin hides it from its own tools, and DSH drops it on restart because its log is gone. To restore, move the folders from the trash back to the same place under `~/.dsh` and restart DSH.
@@ -86,6 +95,9 @@ DSH 0.2.x has no session-delete API, only archive. `session_delete` archives fir
 | Directory roots for `session_create` | `~` |
 | Create a missing directory | only with `create_directory: true` |
 | Goal pause / resume from another session | off |
+| Approval prompts and questions of a session you created | answered by you (`allowAgentAnswers`, `defaultAnswerer: creator`); user after `answerTimeoutSeconds` 600 |
+| Persistent grants ("Always allow") by an agent | off (`allowPersistentGrants`) |
+| Answering for a session you do not manage | refused |
 | Delete or archive your own session | refused |
 | Delete or archive a running session | refused unless `stop_running: true` |
 | Delete | on (`allowSessionDelete`); files go to a trash folder (`trashDeletedSessions`) |
@@ -109,6 +121,10 @@ Override in the profile's `cordis.patch.yml` row `session-handoff`:
     allowGoalPauseResume: false
     allowSessionDelete: true
     trashDeletedSessions: true
+    allowAgentAnswers: true
+    defaultAnswerer: creator   # or human
+    answerTimeoutSeconds: 600
+    allowPersistentGrants: false
 ```
 
 ## Develop
