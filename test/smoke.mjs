@@ -39,6 +39,8 @@ const services = {
     events: async () => ({ hasMore: true, records: [
       { type: 'event', event: { type: 'user/message', seq: 8, time: 1, data: { content: [{ type: 'text', text: 'hello' }], source: { kind: 'user' } } } },
       { type: 'event', event: { type: 'assistant/message', seq: 9, time: 2, data: { message: { content: [{ type: 'reasoning', text: 'hmm' }, { type: 'text', text: 'hi there' }] } } } },
+      { type: 'event', event: { type: 'user/message', seq: 8.5, time: 1, data: { content: [{ type: 'text', text: '<system-reminder>ctx' }], source: { kind: 'runtime-context', form: 'snapshot' } } } },
+      { type: 'event', event: { type: 'user/message', seq: 8.6, time: 1, data: { content: [{ type: 'text', text: 'skills' }], source: { kind: 'skill-catalog', form: 'catalog' } } } },
       { type: 'event', event: { type: 'tool/call', seq: 10, time: 3, data: { name: 'bash', arguments: '{"command":"ls"}' } } },
     ] }),
     state: async () => ({ cursor: 10, running: false, active: true, queue: [], pendingInput: [] }),
@@ -130,7 +132,20 @@ assert.equal(created.workspace.created, true)
 assert.equal(created.sessionId, 'session-new')
 assert.equal(created.delivered, true, JSON.stringify(created))
 
-assert.equal((await call('session_command', { session_id: 'session-b', command: 'compact' })).status, 'success')
+assert.equal((await call('session_command', { session_id: 'session-b', command: 'compact' })).status, 'success', 'fallback: agent-scoped compaction')
+// Preferred path: the command runtime resolves /compact in the target's scope.
+const runs = []
+services.commands = {
+  find: (agent, name) => (name === 'compact' ? { name } : undefined),
+  execute: async (agent, line) => { runs.push([agent.id, line]); return { commandId: 'c1', result: { kind: 'success', text: 'Compacted 3 history items (~500 tokens).' } } },
+}
+const viaCommand = await call('session_command', { session_id: 'session-b', command: 'compact' })
+assert.equal(viaCommand.status, 'success')
+assert.match(viaCommand.text, /Compacted 3/)
+assert.deepEqual(runs, [['session-b', '/compact']])
+services.commands.execute = async () => ({ commandId: 'c2', result: { kind: 'error', text: 'Compaction is unavailable because this process has an active compaction, or the agent is not idle.' } })
+assert.equal((await call('session_command', { session_id: 'session-b', command: 'compact' })).status, 'busy')
+delete services.commands
 assert.equal((await call('session_command', { session_id: 'session-b', command: 'goal', action: 'set', objective: 'ship it' })).goal.objective, 'ship it')
 assert.equal((await call('session_command', { session_id: 'session-b', command: 'goal', action: 'set', objective: 'again' })).status, 'refused')
 assert.equal((await call('session_command', { session_id: 'session-b', command: 'goal', action: 'pause' })).status, 'refused')

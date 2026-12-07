@@ -1,6 +1,6 @@
 {
   "name": "dsh-session-handoff",
-  "version": "0.1.2",
+  "version": "0.1.3",
   "description": "Session handoff and communication for DeepSeek Harness: agents list, read, create, and message other sessions, and run /goal or /compact in them.",
   "license": "MIT",
   "author": "RolandXMR",

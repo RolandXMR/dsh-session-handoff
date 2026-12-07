@@ -60,8 +60,10 @@ Design choices:
 | Send to own session | refused |
 | `goal` show / set | ok: target started its goal round by itself and completed it |
 | `goal` pause (default config) | refused |
-| `compact` | fixed in 0.1.1 (service is preset-scoped); re-check after restart |
-| Hop counting on replies | fixed in 0.1.2: context messages appended after the peer message hid its hop; re-check after restart |
+| `compact` | ok in 0.1.3: runs through the command runtime in the target's scope (`Compacted 21 history items (~23059 tokens)`) |
+| Hop counting on replies | ok in 0.1.2+: a reply sent in a turn started by a hop-1 message went out as hop 2 |
+| Peer frame without `wait_seconds` | ok: an FYI message got no reply |
+| Code reload after editing the linked package | ok: toggle the plugin off and on in Plugins (no restart needed once installed) |
 
 ## Guards
 
