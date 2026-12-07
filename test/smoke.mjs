@@ -103,8 +103,23 @@ assert.equal((await call('session_send', { session_id: 'session-b', text: 'pleas
 await assert.rejects(call('session_send', { session_id: 'session-b', text: 'again' }), /Rate limit/)
 
 // Hop limit: B's latest user message is a hop-3 peer message.
-B.events.push({ type: 'user/message', data: { source: { kind: 'agent-message' }, content: [{ type: 'text', text: '[Message from x via session-handoff · hop 3/3]' }] } })
+// Real order: turn/start, the peer message, then context messages DSH appends.
+B.events.push(
+  { type: 'turn/start', data: { turn: 1 } },
+  { type: 'user/message', data: { source: { kind: 'agent-message' }, content: [{ type: 'text', text: '[Message from x via session-handoff · hop 3/3]' }] } },
+  { type: 'user/message', data: { source: { kind: 'runtime-context' }, content: [{ type: 'text', text: 'ctx' }] } },
+  { type: 'user/message', data: { source: { kind: 'time-context' }, content: [{ type: 'text', text: 'time' }] } },
+)
 await assert.rejects(call('session_send', { session_id: 'session-a', text: 'loop' }, B), /Hop limit/)
+// A new turn with a hop-1 peer message sends at hop 2.
+const D = fakeAgent('session-d', '/w/two')
+agents['session-d'] = D
+D.events.push(
+  { type: 'turn/start', data: { turn: 1 } },
+  { type: 'user/message', data: { source: { kind: 'agent-message' }, content: [{ type: 'text', text: '[Message from y via session-handoff · hop 1/3]' }] } },
+  { type: 'user/message', data: { source: { kind: 'skill-catalog' }, content: [{ type: 'text', text: 'skills' }] } },
+)
+assert.equal((await call('session_send', { session_id: 'session-a', text: 'reply' }, D)).hop, 2)
 
 const dir = join(mkdtempSync(join(tmpdir(), 'dsh-sh-')), 'new', 'project')
 await assert.rejects(call('session_create', { path: dir }), /does not exist/)

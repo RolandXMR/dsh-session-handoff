@@ -61,6 +61,7 @@ Design choices:
 | `goal` show / set | ok: target started its goal round by itself and completed it |
 | `goal` pause (default config) | refused |
 | `compact` | fixed in 0.1.1 (service is preset-scoped); re-check after restart |
+| Hop counting on replies | fixed in 0.1.2: context messages appended after the peer message hid its hop; re-check after restart |
 
 ## Guards
 
