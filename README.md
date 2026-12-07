@@ -48,6 +48,20 @@ Design choices:
 - **No runtime dependencies.** Services are reached through `ctx.get`, so the bundle installs without resolving `@deepseek-ai/*` packages.
 - **Subagents are excluded.** Tools are registered with a `when` condition that admits only top-level sessions.
 
+## Verified live (DSH 0.2.2-rc.5 Desktop, 2026-12-07)
+
+| Check | Result |
+|---|---|
+| 5 tools appear in a top-level session; skill appears in the catalog | ok (loaded without restart after install) |
+| `session_list` across 5 workspaces | ok |
+| `session_read` of an idle session | ok, target stayed idle |
+| `session_create` in a missing directory with `create_directory: true` | ok: directory, workspace, and session created; first message woke it; reply returned with `wait_seconds` |
+| `session_send` with `wait_seconds` | ok: reply returned; target identified the sender as another session, not the user |
+| Send to own session | refused |
+| `goal` show / set | ok: target started its goal round by itself and completed it |
+| `goal` pause (default config) | refused |
+| `compact` | fixed in 0.1.1 (service is preset-scoped); re-check after restart |
+
 ## Guards
 
 | Guard | Default |

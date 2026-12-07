@@ -14,6 +14,7 @@ function fakeAgent(id, cwd, extra = {}) {
     events,
     followup: m => delivered.push({ to: id, m, mode: 'queue' }),
     steer: m => delivered.push({ to: id, m, mode: 'steer' }),
+    ctx: { get: name => (name === 'compaction' ? { compactNow: async () => ({ shadowedSeqs: [1, 2, 3], shadowedTokenCount: 500 }) } : undefined) },
   }
 }
 const A = fakeAgent('session-a', '/w/one')
@@ -62,7 +63,6 @@ const services = {
     clear: () => { goal = undefined },
     pause: () => { throw new Error('should be refused') },
   },
-  compaction: { compactNow: async () => ({ shadowedSeqs: [1, 2, 3], shadowedTokenCount: 500 }) },
 }
 const tools = new Map()
 const ctx = {
@@ -98,6 +98,7 @@ assert.equal(sent.delivered, true)
 assert.equal(sent.reply[0].text, 'done!')
 assert.equal(delivered.at(-1).m.source.kind, 'agent-message')
 assert.match(delivered.at(-1).m.content[0].text, /via session-handoff · hop 1\/3/)
+assert.match(delivered.at(-1).m.content[0].text, /sender is waiting/)
 assert.equal((await call('session_send', { session_id: 'session-b', text: 'please do X' }, A, 'call-1')).replayed, true, 'retry dedupe')
 await assert.rejects(call('session_send', { session_id: 'session-b', text: 'again' }), /Rate limit/)
 
