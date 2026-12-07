@@ -2,9 +2,10 @@
  * dsh-session-handoff — let an agent find, read, create, message, and run
  * commands in other DeepSeek Harness sessions.
  *
- * Five tools, registered once on the Host and admitted only for top-level
+ * Six tools, registered once on the Host and admitted only for top-level
  * sessions (subagents never see them):
- *   session_list, session_read, session_create, session_send, session_command
+ *   session_list, session_read, session_create, session_send, session_command,
+ *   session_delete
  *
  * A bundled skill (`skills/session-handoff/SKILL.md`) carries the handoff
  * workflow, so the tools stay short and the instructions load on demand.
@@ -16,6 +17,7 @@ import { callerOf, isTopLevel, readConfig } from './lib/util.js'
 import { listSessions, readSession } from './lib/sessions.js'
 import { SendLedger, createSession, deliver } from './lib/delivery.js'
 import { runCommand } from './lib/command.js'
+import { removeSession } from './lib/remove.js'
 
 export const name = 'dsh-session-handoff'
 export const inject = ['tools']
@@ -55,7 +57,7 @@ function createTools(ctx, config, ledger) {
         workspace: { type: 'string', description: 'Workspace id or absolute path. Default: all workspaces.' },
         status: { type: 'string', enum: ['any', 'running', 'idle'], description: 'Default any.' },
         query: { type: 'string', description: 'Case-insensitive match on title or session id.' },
-        include_archived: { type: 'boolean', description: 'Default false.' },
+        include_archived: { type: 'boolean', description: 'Also list archived sessions; session_read and session_delete accept them. Default false.' },
         limit: { type: 'integer', description: 'Default 20.' },
         offset: { type: 'integer', description: 'Default 0.' },
       },
@@ -63,7 +65,7 @@ function createTools(ctx, config, ledger) {
     }),
     tool({
       name: 'session_read',
-      description: 'Read the newest messages of another session without waking it. Returns user and assistant text with who sent each message; page back with nextBeforeSeq.',
+      description: 'Read the newest messages of another session, archived ones included, without waking it. Returns user and assistant text with who sent each message; page back with nextBeforeSeq.',
       params: {
         session_id: { type: 'string', required: true, description: 'Id from session_list.' },
         max_messages: { type: 'integer', description: 'Default 10.' },
@@ -109,10 +111,21 @@ function createTools(ctx, config, ledger) {
       },
       run: (args, exec) => runCommand(ctx, callerOf(exec), args, config, exec.signal),
     }),
+    tool({
+      name: 'session_delete',
+      description: 'Delete, archive, or unarchive another session, archived ones included. Delete archives the session, then removes its log and its subagent sessions from DSH (into a trash folder by default); a running session is refused unless stop_running is set. Delete only when the user asked. Archive hides a session reversibly.',
+      params: {
+        session_id: { type: 'string', required: true, description: 'Id from session_list (use include_archived for archived sessions).' },
+        action: { type: 'string', enum: ['delete', 'archive', 'unarchive'], description: 'Default delete.' },
+        stop_running: { type: 'boolean', description: 'Stop a running turn, its subagents, jobs, and schedules first instead of refusing. Default false.' },
+        remove_empty_workspace: { type: 'boolean', description: 'Delete only: also unregister the workspace when no session remains in it. Its directory is not touched. Default false.' },
+      },
+      run: (args, exec) => removeSession(ctx, callerOf(exec), args, config, exec.signal),
+    }),
   ]
 }
 
-/** Register the five tools for top-level sessions. */
+/** Register the six tools for top-level sessions. */
 export function apply(ctx, rawConfig) {
   const config = readConfig(rawConfig)
   const ledger = new SendLedger()

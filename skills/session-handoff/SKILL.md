@@ -1,19 +1,20 @@
 ---
 name: session-handoff
-description: Hand work to another DSH session or coordinate with one, using the session_list, session_read, session_create, session_send, and session_command tools. Use when the user asks to hand off, continue elsewhere, start a parallel session in another workspace, check on or message another session, or run /goal or /compact in another session.
+description: Hand work to another DSH session or coordinate with one, using the session_list, session_read, session_create, session_send, session_command, and session_delete tools. Use when the user asks to hand off, continue elsewhere, start a parallel session in another workspace, check on or message another session, run /goal or /compact in another session, or archive or delete one.
 ---
 
 # Session handoff
 
-Five tools act on other top-level sessions. They are not subagents: a session you create or message keeps running on its own, and the user can open and continue it from the sidebar.
+Six tools act on other top-level sessions. They are not subagents: a session you create or message keeps running on its own, and the user can open and continue it from the sidebar.
 
 | Tool | Use it to |
 |---|---|
-| `session_list` | Find sessions and workspaces. Filter by workspace, status, or title. |
+| `session_list` | Find sessions and workspaces. Filter by workspace, status, or title; `include_archived` adds archived ones. |
 | `session_read` | Read what another session said, without waking it. |
 | `session_create` | Start a new session in a workspace, optionally in a new directory, with a first message. |
 | `session_send` | Message another session. It wakes the session and starts a turn. |
 | `session_command` | Compact another session, or show, set, edit, or clear its goal. |
+| `session_delete` | Delete, archive, or unarchive another session. |
 
 ## Choose the right mechanism
 
@@ -48,9 +49,18 @@ Five tools act on other top-level sessions. They are not subagents: a session yo
 - Goal `pause` and `resume` are off by default, because DSH lets only a human pause or resume a goal. Ask the user to do it in that session.
 - You cannot use these tools on your own session. For your own goal, use the built-in goal tools.
 
+## Archive and delete
+
+- Delete only when the user asked for that session to be deleted. When unsure, archive: it is reversible with `action: "unarchive"`.
+- Find archived sessions with `session_list` and `include_archived: true`; `session_read` and `session_delete` work on them.
+- Confirm the title with the user before deleting by id alone. Deleting also removes the session's subagent sessions.
+- A running session is refused. Pass `stop_running: true` only when the user wants its work stopped.
+- `remove_empty_workspace: true` also unregisters the workspace when no session remains; the directory stays. Delete the directory yourself only if the user asked.
+- Deleted files go to a trash folder named in the result. Tell the user where it is.
+
 ## Limits
 
-- No sending to archived sessions, subagent sessions, or yourself.
+- No sending to archived sessions, subagent sessions, or yourself. No archiving or deleting yourself.
 - Rate limits: one message per target every 10 seconds and 6 per minute by default.
 - New workspaces only under the configured `allowedRoots` (default: the home directory).
 - Read output is cut at 2000 characters per message; page back with `nextBeforeSeq`.

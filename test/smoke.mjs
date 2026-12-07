@@ -1,6 +1,6 @@
 // Offline smoke test against mocked Host services. Run: node test/smoke.mjs
 import assert from 'node:assert/strict'
-import { mkdtempSync, existsSync } from 'node:fs'
+import { mkdtempSync, existsSync, mkdirSync, writeFileSync } from 'node:fs'
 import { tmpdir, homedir } from 'node:os'
 import { join } from 'node:path'
 import { apply } from '../index.js'
@@ -73,7 +73,7 @@ const ctx = {
   tools: { register: (def, opts) => { tools.set(def.name, { def, opts }); return () => {} } },
 }
 apply(ctx, { allowedRoots: [tmpdir(), '~'], minSendIntervalSeconds: 10 })
-assert.deepEqual([...tools.keys()].sort(), ['session_command', 'session_create', 'session_list', 'session_read', 'session_send'])
+assert.deepEqual([...tools.keys()].sort(), ['session_command', 'session_create', 'session_delete', 'session_list', 'session_read', 'session_send'])
 assert.equal(tools.get('session_list').opts.when({ agent: C }), false, 'hidden from subagents')
 assert.equal(tools.get('session_list').opts.when({ agent: A }), true)
 
@@ -154,5 +154,70 @@ assert.equal((await call('session_command', { session_id: 'session-b', command: 
 assert.equal((await call('session_command', { session_id: 'session-b', command: 'goal', action: 'pause' })).status, 'refused')
 assert.equal((await call('session_command', { session_id: 'session-b', command: 'goal', action: 'clear' })).status, 'success')
 await assert.rejects(call('session_command', { session_id: 'session-a', command: 'compact' }), /own session/)
+
+// session_delete against a fake DSH home: <home>/sessions/<project>/session-<id>/
+const home = mkdtempSync(join(tmpdir(), 'dsh-home-'))
+const logDir = id => join(home, 'sessions', '--w-two--', id)
+for (const id of ['session-b', 'session-old', 'session-sub', 'session-subsub']) {
+  mkdirSync(logDir(id), { recursive: true })
+  writeFileSync(join(logDir(id), 'session.v4.jsonl.zstd'), 'x')
+}
+mkdirSync(join(home, 'rewind-snapshots', 'session-b'), { recursive: true })
+mkdirSync(join(home, 'storages', 'session_projcache', 'sessions'), { recursive: true })
+writeFileSync(join(home, 'storages', 'session_projcache', 'sessions', 'session-b.json'), '{}')
+const headers = [
+  { id: 'session-b', cwd: '/w/two' },
+  { id: 'session-old', cwd: '/w/two' },
+  { id: 'session-sub', cwd: '/w/two', origin: 'subagent', parentSession: 'session-b' },
+  { id: 'session-subsub', cwd: '/w/two', origin: 'subagent', parentSession: 'session-sub' },
+  { id: 'session-other', cwd: '/w/two', origin: 'subagent', parentSession: 'session-a' },
+]
+services.sessionPersistence = {
+  list: async () => headers.map(header => ({ header })),
+  locate: header => ({ kind: 'jsonl', path: join(logDir(header.id), 'session.v4.jsonl.zstd') }),
+}
+const registry = services.workspaceRegistry
+const detached = []
+registry.archiveSession = async (id, options) => {
+  if (id === 'session-b' && B.status === 'running' && options.stopActivity !== true) {
+    throw Object.assign(new Error('active'), { name: 'WorkspaceActiveSessionError', activity: [{ kind: 'turn' }] })
+  }
+  if (options.stopActivity === true) B.status = 'idle'
+  registry.archivedSessionIds = [...registry.archivedSessionIds, id]
+}
+registry.unarchiveSession = async id => { registry.archivedSessionIds = registry.archivedSessionIds.filter(x => x !== id) }
+registry.get = id => ({ detachSession: async sid => { detached.push(sid); const w = workspaces.find(x => x.id === id); w.sessionIds = w.sessionIds.filter(x => x !== sid) } })
+registry.delete = async id => { workspaces.splice(workspaces.findIndex(w => w.id === id), 1); return true }
+services.agents.get = id => agents[id]
+
+await assert.rejects(call('session_delete', { session_id: 'session-a' }), /own session/)
+await assert.rejects(call('session_delete', { session_id: 'session-c' }), /No ordinary session/)
+B.status = 'running'
+assert.equal((await call('session_delete', { session_id: 'session-b' })).status, 'busy', 'running needs stop_running')
+assert.equal((await call('session_delete', { session_id: 'session-b', action: 'archive' })).status, 'busy')
+const gone = await call('session_delete', { session_id: 'session-b', stop_running: true, remove_empty_workspace: true })
+assert.equal(gone.status, 'success', JSON.stringify(gone))
+assert.deepEqual(gone.removedSessions, ['session-b', 'session-sub', 'session-subsub'])
+assert.equal(existsSync(logDir('session-b')), false)
+assert.equal(existsSync(logDir('session-subsub')), false)
+assert.equal(existsSync(join(home, 'rewind-snapshots', 'session-b')), false)
+assert.equal(existsSync(join(gone.trash, 'sessions', '--w-two--', 'session-b', 'session.v4.jsonl.zstd')), true, 'trash mirrors home')
+assert.equal(existsSync(join(gone.trash, 'storages', 'session_projcache', 'sessions', 'session-b.json')), true)
+assert.equal(existsSync(logDir('session-old')), true, 'siblings untouched')
+assert.deepEqual(detached, ['session-b'])
+assert.equal(gone.workspace.removed, false, JSON.stringify(gone.workspace))
+assert.equal((await call('session_list', { include_archived: true })).sessions.some(s => s.id === 'session-b'), false, 'deleted is hidden')
+await assert.rejects(call('session_delete', { session_id: 'session-b' }), /already deleted/)
+await assert.rejects(call('session_send', { session_id: 'session-b', text: 'x' }), /deleted/)
+
+// Archived sessions: readable, unarchivable, deletable.
+assert.equal((await call('session_read', { session_id: 'session-old' })).session.archived, true)
+assert.equal((await call('session_delete', { session_id: 'session-old', action: 'unarchive' })).status, 'success')
+assert.equal(registry.archivedSessionIds.includes('session-old'), false)
+assert.equal((await call('session_delete', { session_id: 'session-old', action: 'archive' })).status, 'success')
+const old = await call('session_delete', { session_id: 'session-old', remove_empty_workspace: true })
+assert.equal(old.status, 'success')
+assert.equal(old.workspace.removed, true, JSON.stringify(old.workspace))
+assert.equal(workspaces.some(w => w.id === 'ws2'), false)
 assert.ok(homedir())
 console.log('smoke ok')
