@@ -118,6 +118,7 @@ The trash keeps the newest 20 deletions (`~/.dsh/session-handoff-trash`) and pru
 | Guard | Default |
 |---|---|
 | Send to self, archived, or subagent sessions | refused |
+| Sessions in other workspaces | allowed (`allowCrossWorkspace`); set it to false to refuse |
 | Spacing per sender→target | 10 s |
 | Sends per sender per minute | 6 |
 | Hop limit for peer-message chains | 3 |

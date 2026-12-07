@@ -19,7 +19,7 @@ The bundled `session-handoff` skill tells the agent how to write a self-containe
 
 - Only top-level sessions get the tools. Subagents do not.
 - A sent message is recorded as a message from another agent, never as user input.
-- No sending to the caller itself, to archived sessions, or to subagent sessions.
+- No sending to the caller itself, to archived sessions, or to subagent sessions. `allowCrossWorkspace: false` limits every tool to the caller's own workspace, compared by real path, so a symlinked spelling of the same directory still counts as one workspace.
 - Rate limits per target and per minute, and a hop limit (`maxHops`) that stops chains of sessions messaging each other. Each frame's first line carries the hop count; the limit itself is not shown.
 - While a turn started by another session runs, its approval prompts and questions go to that session first, and to you when it passes them on or does not answer within 10 minutes. Agents can allow once or for a session, never "Always allow". Plan reviews stay with you. Turn this off with `forwardRequests: false`. macOS privacy permissions still need you.
 - New workspaces only under `allowedRoots` (default: home directory). Missing directories are created only with `create_directory: true`.

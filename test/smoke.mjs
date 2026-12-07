@@ -5,6 +5,7 @@ import { tmpdir, homedir } from 'node:os'
 import { join } from 'node:path'
 import { apply } from '../index.js'
 import { readConfig } from '../lib/util.js'
+import { resolveTarget } from '../lib/sessions.js'
 
 const delivered = []
 function fakeAgent(id, cwd, extra = {}) {
@@ -547,6 +548,19 @@ assert.ok(homedir())
     if (existsSync(project)) chmodSync(project, 0o755)
     services.sessionPersistence.list = realList
   }
+}
+
+// The cross-workspace guard compares real paths, so one directory reached
+// through a symlink is not mistaken for another workspace.
+{
+  const base = mkdtempSync(join(tmpdir(), 'dsh-same-'))
+  mkdirSync(join(base, 'real'))
+  symlinkSync(join(base, 'real'), join(base, 'link'))
+  const crossCaller = fakeAgent('session-cross', join(base, 'real'))
+  agents['session-crossed'] = fakeAgent('session-crossed', join(base, 'link'))
+  const config = { ...readConfig({}), allowCrossWorkspace: false }
+  assert.equal((await resolveTarget(ctx, crossCaller, 'session-crossed', config)).id, 'session-crossed')
+  await assert.rejects(resolveTarget(ctx, crossCaller, 'session-m', config), /another workspace/)
 }
 
 // A link out of the allowed roots is refused: the check follows symlinks, so a
