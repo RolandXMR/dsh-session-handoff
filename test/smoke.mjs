@@ -131,6 +131,9 @@ assert.equal(existsSync(dir), true)
 assert.equal(created.workspace.created, true)
 assert.equal(created.sessionId, 'session-new')
 assert.equal(created.delivered, true, JSON.stringify(created))
+assert.equal(created.agentPreset, 'standard')
+const ptc = await call('session_create', { path: dir, preset: 'ptc' })
+assert.equal(ptc.agentPreset, 'ptc')
 
 assert.equal((await call('session_command', { session_id: 'session-b', command: 'compact' })).status, 'success', 'fallback: agent-scoped compaction')
 // Preferred path: the command runtime resolves /compact in the target's scope.
