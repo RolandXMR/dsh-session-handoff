@@ -1,0 +1,22 @@
+{
+  "name": "dsh-session-handoff",
+  "version": "0.1.0",
+  "description": "Session handoff and communication for DeepSeek Harness: agents list, read, create, and message other sessions, and run /goal or /compact in them.",
+  "license": "MIT",
+  "author": "RolandXMR",
+  "repository": { "type": "git", "url": "git+https://github.com/RolandXMR/dsh-session-handoff.git" },
+  "keywords": ["dsh", "deepseek-harness", "dsh-plugin", "session", "handoff"],
+  "type": "module",
+  "main": "index.js",
+  "exports": {
+    ".": "./index.js",
+    "./package.json": "./package.json",
+    "./cordis.patch.yml": "./cordis.patch.yml",
+    "./locale/*.json": "./locale/*.json",
+    "./icon": "./icon.svg"
+  },
+  "files": ["index.js", "lib", "skills", "cordis.patch.yml", "locale/*.json", "docs", "icon.svg", "README.md", "LICENSE"],
+  "dsh": { "bundle": { "patch": "./cordis.patch.yml" } },
+  "engines": { "node": ">=22", "dsh": ">=0.2.2-rc.5 <0.3.0" },
+  "scripts": { "check": "node --check index.js && for f in lib/*.js; do node --check $f; done && node test/smoke.mjs" }
+}

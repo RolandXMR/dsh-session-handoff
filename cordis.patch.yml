@@ -1,0 +1,22 @@
+# DSH bundle patch for dsh-session-handoff.
+#
+# Row 1 mounts the Host plugin that registers the five session tools.
+# Row 2 mounts a dedicated skill provider whose only root is this package's
+# bundled skills/ directory, resolved from the installed package identity.
+- insert:
+    - id: session-handoff
+      name: 'dsh-session-handoff'
+      config:
+        allowedRoots: ['~']
+        allowCrossWorkspace: true
+        maxHops: 3
+        minSendIntervalSeconds: 10
+        maxSendsPerMinute: 6
+        maxWaitSeconds: 300
+        allowGoalPauseResume: false
+    - id: session-handoff-skill
+      name: '@deepseek-ai/dsh-skill-filesystem'
+      config:
+        providerName: session-handoff
+        includeDefaultRoots: false
+        bundledSkillDir: !!js process.getBuiltinModule('node:path').join(process.getBuiltinModule('node:path').dirname(process.getBuiltinModule('node:module').createRequire(baseUrl).resolve('dsh-session-handoff/package.json')), 'skills')

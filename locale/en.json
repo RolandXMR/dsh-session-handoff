@@ -1,0 +1,7 @@
+{
+  "meta": {
+    "title": "Session handoff",
+    "description": "Lets agents list, read, create, and message other sessions, including sessions in new workspaces, and run /goal or /compact in them. Adds 5 tools for top-level sessions and the session-handoff skill.",
+    "detail": "docs/DETAIL.md"
+  }
+}

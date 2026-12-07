@@ -1,0 +1,28 @@
+# Session handoff
+
+Agents in one DSH session can find, read, create, and message other sessions, and run `/goal` or `/compact` in them.
+
+## Tools
+
+| Tool | What it does |
+|---|---|
+| `session_list` | Lists sessions and workspaces as structured rows: id, title, workspace, running, last update, archived, pinned. |
+| `session_read` | Reads the newest messages of a session without waking it. Pages backwards. |
+| `session_create` | Creates a session in a workspace. Registers a new directory as a workspace, and creates the directory when asked. Can send a first message. |
+| `session_send` | Sends a message that starts a turn in the target, even when it is idle. Can wait for the reply. |
+| `session_command` | Compacts an idle session, or shows, sets, edits, or clears its goal. |
+
+The bundled `session-handoff` skill tells the agent how to write a self-contained handoff and how to treat peer messages.
+
+## Safety
+
+- Only top-level sessions get the tools. Subagents do not.
+- A sent message is recorded as a message from another agent, never as user input.
+- No sending to the caller itself, to archived sessions, or to subagent sessions.
+- Rate limits per target and per minute, and a hop limit that stops A→B→A loops.
+- New workspaces only under `allowedRoots` (default: home directory). Missing directories are created only with `create_directory: true`.
+- Goal pause and resume are off by default (`allowGoalPauseResume`).
+
+## Configuration
+
+Edit the `session-handoff` row in the profile patch: `allowedRoots`, `allowCrossWorkspace`, `maxHops`, `minSendIntervalSeconds`, `maxSendsPerMinute`, `maxWaitSeconds`, `allowGoalPauseResume`.
