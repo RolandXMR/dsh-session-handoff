@@ -78,6 +78,8 @@ A failed turn is reported once and then dropped. DSH keeps the message in the ta
 
 DSH 0.2.x has no session-delete API, only archive. `session_delete` archives first, so the session can never take another step, then moves its files out. The session's Agent may stay in memory until DSH restarts; the plugin hides it from its own tools, and DSH drops it on restart because its log is gone. To restore, move the folders from the trash back to the same place under `~/.dsh` and restart DSH.
 
+The trash keeps the newest 20 deletions (`~/.dsh/session-handoff-trash`) and prunes older roots on the next delete, so it cannot grow without bound. A file that refuses to move is reported in a `partial` result (`stuck`, with the path and the error) instead of aborting the delete: the session stays archived and listed, so the delete can simply be repeated.
+
 ## Verified live (DSH 0.2.2-rc.5 Desktop, 2026-12-07)
 
 | Check | Result |
@@ -128,6 +130,7 @@ DSH 0.2.x has no session-delete API, only archive. `session_delete` archives fir
 | Delete or archive your own session | refused |
 | Delete or archive a running session | refused unless `stop_running: true` |
 | Delete | on (`allowSessionDelete`); files go to a trash folder (`trashDeletedSessions`) |
+| Trash retention | the newest 20 deletions; older roots are pruned on the next delete |
 | Unregister the workspace on delete | only with `remove_empty_workspace: true`, and only when it has no other session; the directory is never touched |
 | Characters per sent message / per read message / per reported response | 8000 / 2000 / 8000 |
 

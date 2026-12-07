@@ -23,7 +23,7 @@ The bundled `session-handoff` skill tells the agent how to write a self-containe
 - Rate limits per target and per minute, and a hop limit (`maxHops`) that stops chains of sessions messaging each other. Each frame's first line carries the hop count; the limit itself is not shown.
 - While a turn started by another session runs, its approval prompts and questions go to that session first, and to you when it passes them on or does not answer within 10 minutes. Agents can allow once or for a session, never "Always allow". Plan reviews stay with you. Turn this off with `forwardRequests: false`. macOS privacy permissions still need you.
 - New workspaces only under `allowedRoots` (default: home directory). Missing directories are created only with `create_directory: true`.
-- No archiving or deleting the caller itself. A running session is refused unless `stop_running` is set. Deleted files go to `~/.dsh/session-handoff-trash/` by default (`trashDeletedSessions`); turn delete off with `allowSessionDelete: false`.
+- No archiving or deleting the caller itself. A running session is refused unless `stop_running` is set. Deleted files go to `~/.dsh/session-handoff-trash/` by default (`trashDeletedSessions`), which keeps the newest 20 deletions and prunes older ones; turn delete off with `allowSessionDelete: false`. A file that cannot be moved is reported in a `partial` result and the session stays archived and listed, so the delete can be repeated.
 
 ## Configuration
 

@@ -1,9 +1,10 @@
 // Offline smoke test against mocked Host services. Run: node test/smoke.mjs
 import assert from 'node:assert/strict'
-import { mkdtempSync, existsSync, mkdirSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir, homedir } from 'node:os'
 import { join } from 'node:path'
 import { apply } from '../index.js'
+import { readConfig } from '../lib/util.js'
 
 const delivered = []
 function fakeAgent(id, cwd, extra = {}) {
@@ -36,6 +37,8 @@ const services = {
       { sessionId: 'session-c', updatedAt: 4, running: false, blank: false, origin: 'subagent', cwd: '/w/two' },
       { sessionId: 'session-blank', updatedAt: 5, running: false, blank: true },
       ...(agents['session-new'] ? [{ sessionId: 'session-new', updatedAt: 0, running: false, blank: false, cwd: '/tmp' }] : []),
+      ...(agents['session-gone'] ? [{ sessionId: 'session-gone', updatedAt: 0, running: false, blank: false, cwd: '/w/two' }] : []),
+      ...(agents['session-stuck'] ? [{ sessionId: 'session-stuck', updatedAt: 0, running: false, blank: false, cwd: '/w/two' }] : []),
     ] }),
     resolveAgent: async id => (agents[id] ? { agent: agents[id] } : { error: { message: 'not found' } }),
     events: async () => ({ hasMore: true, records: [
@@ -80,9 +83,14 @@ services.sessionPersistence = {
 }
 const tools = new Map()
 const hooks = {}
+const disposers = []
 const ctx = {
   get: name => services[name],
-  effect: fn => fn(),
+  effect: fn => {
+    const added = fn()
+    if (typeof added === 'function') disposers.push(added)
+    return added ?? (() => {})
+  },
   on: (name, fn, prepend) => { (hooks[name] ??= [])[prepend ? 'unshift' : 'push'](fn); return () => {} },
   tools: { register: (def, opts) => { tools.set(def.name, { def, opts }); return () => {} } },
 }
@@ -106,6 +114,10 @@ apply(ctx, { allowedRoots: [tmpdir(), '~'], minSendIntervalSeconds: 1, maxSendsP
 assert.deepEqual([...tools.keys()].sort(), ['session_command', 'session_create', 'session_delete', 'session_list', 'session_read', 'session_send'])
 assert.equal(tools.get('session_list').opts.when({ agent: C }), false, 'hidden from subagents')
 assert.equal(tools.get('session_list').opts.when({ agent: A }), true)
+
+// The 0.4 config name of forwardRequests is still honoured; the new one wins.
+assert.equal(readConfig({ allowAgentAnswers: false }).forwardRequests, false)
+assert.equal(readConfig({ forwardRequests: true, allowAgentAnswers: false }).forwardRequests, true)
 
 const signal = new AbortController().signal
 const call = (name, args, agent = A, callId = Math.random().toString(36)) => tools.get(name).def.execute(args, { agent, signal, callId })
@@ -477,6 +489,84 @@ assert.ok(homedir())
   const badModel = await call('session_create', { path: tmpdir(), title: 'M2', model: 'nope' })
   assert.equal(badModel.model, undefined)
   assert.match(badModel.notes.join(' '), /Model not switched/)
+}
+
+// Deleting a session a sender is blocked on ends that wait at once, and the
+// trash keeps only its newest roots.
+{
+  const G = agents['session-gone'] = fakeAgent('session-gone', '/w/two')
+  const waiting = call('session_send', { session_id: 'session-gone', text: 'long job', wait_seconds: 5 }, D)
+  await tick()
+  emit('agent/inbox/claimed', { agent: G, message: lastTo('session-gone').m, turn: 1 })
+  mkdirSync(logDir('session-gone'), { recursive: true })
+  writeFileSync(join(logDir('session-gone'), 'session.v4.jsonl.zstd'), 'x')
+  const trashDir = join(home, 'session-handoff-trash')
+  for (let index = 1; index <= 25; index++) mkdirSync(join(trashDir, `2020-01-01T00-00-00-000Z-session-past${index}`), { recursive: true })
+  const realList = services.sessionPersistence.list
+  services.sessionPersistence.list = async () => [{ header: { id: 'session-gone', cwd: '/w/two' } }]
+  try {
+    const deleted = await call('session_delete', { session_id: 'session-gone', stop_running: true }, D)
+    assert.equal(deleted.status, 'success', JSON.stringify(deleted))
+    const result = await waiting
+    assert.equal(result.status, 'cancelled', JSON.stringify(result))
+    assert.match(result.error, /deleted/)
+    assert.equal(existsSync(join(deleted.trash, 'sessions', '--w-two--', 'session-gone')), true, 'new trash root kept')
+    assert.equal(existsSync(join(trashDir, '2020-01-01T00-00-00-000Z-session-past1')), false, 'oldest trash root pruned')
+    assert.equal(existsSync(join(trashDir, '2020-01-01T00-00-00-000Z-session-past25')), true, 'newest old root kept')
+    assert.equal(readdirSync(trashDir).length, 20, 'the trash keeps 20 roots')
+    assert.ok(deleted.trashPruned > 0, JSON.stringify(deleted))
+  } finally {
+    services.sessionPersistence.list = realList
+  }
+}
+
+// A path that refuses to move is reported instead of thrown, and the delete
+// stays safe to repeat: the files stay, and the session stays archived.
+{
+  agents['session-stuck'] = fakeAgent('session-stuck', '/w/two')
+  mkdirSync(logDir('session-stuck'), { recursive: true })
+  writeFileSync(join(logDir('session-stuck'), 'session.v4.jsonl.zstd'), 'x')
+  const project = join(home, 'sessions', '--w-two--')
+  const realList = services.sessionPersistence.list
+  services.sessionPersistence.list = async () => [{ header: { id: 'session-stuck', cwd: '/w/two' } }]
+  try {
+    chmodSync(project, 0o500)
+    const stuck = await call('session_delete', { session_id: 'session-stuck' }, D)
+    assert.equal(stuck.status, 'partial', JSON.stringify(stuck))
+    assert.equal(stuck.stuck.length, 1)
+    assert.match(stuck.stuck[0].path, /session-stuck/)
+    assert.equal(existsSync(join(logDir('session-stuck'), 'session.v4.jsonl.zstd')), true, 'files stay when they cannot move')
+    assert.equal(stuck.removedSessions.length, 0)
+    assert.match(stuck.text, /delete it again/)
+    assert.equal((await call('session_list', { include_archived: true })).sessions.find(s => s.id === 'session-stuck')?.archived, true, 'still listed as archived, so the delete can be repeated')
+    chmodSync(project, 0o755)
+    const retried = await call('session_delete', { session_id: 'session-stuck', stop_running: true })
+    assert.equal(retried.status, 'success', 'retry after fixing the path')
+    assert.equal(existsSync(logDir('session-stuck')), false)
+  } finally {
+    if (existsSync(project)) chmodSync(project, 0o755)
+    services.sessionPersistence.list = realList
+  }
+}
+
+// A link out of the allowed roots is refused: the check follows symlinks, so a
+// path inside a root cannot smuggle a workspace outside it.
+{
+  const link = join(mkdtempSync(join(tmpdir(), 'dsh-link-')), 'escape')
+  symlinkSync('/etc', link)
+  await assert.rejects(call('session_create', { path: join(link, 'elsewhere'), create_directory: true }), /outside the allowed roots/)
+}
+
+// Plugin unload ends a waiting send instead of leaving it dangling.
+{
+  const U = agents['session-unload'] = fakeAgent('session-unload', '/w/two')
+  const waiting = call('session_send', { session_id: 'session-unload', text: 'a job', wait_seconds: 5 }, D)
+  await tick()
+  emit('agent/inbox/claimed', { agent: U, message: lastTo('session-unload').m, turn: 1 })
+  for (const dispose of disposers) dispose()
+  const result = await waiting
+  assert.equal(result.status, 'cancelled', JSON.stringify(result))
+  assert.match(result.error, /unloaded/)
 }
 
 console.log('smoke ok')
