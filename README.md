@@ -7,7 +7,7 @@ An agent in one session can:
 1. **Create** a new top-level session in a workspace, including a brand-new directory, and hand it a first message.
 2. **List** sessions and workspaces as structured rows, and **read** another session without waking it.
 3. **Send a task and get the result back, like a subagent.** The target's final response for the turn the message started returns to the sender: in the `session_send` result when it finishes within `wait_seconds`, otherwise as a message that wakes the sender. Failures and cancellations come back the same way.
-4. **Answer for the target.** While that turn runs, the target's tool approvals and questions (including `ask_user_question` and computer-use application access) go to the sender, which answers with `session_send` and `request_id`, or passes them to the user.
+4. **Answer for the target.** While that turn runs, the target's tool approvals and questions (including `ask_user_question` and computer-use application access) go to the sender, which answers with `session_send` and `request_id`, or passes them to the user. A sender answers only with the access it already has, or when it asked with `accept_requests`.
 5. **Run commands** in another session: `/compact`, and **show or switch its model** (also at creation).
 6. **Archive, unarchive, or delete** another session. DSH itself only archives; delete also removes the session's files (to a trash folder by default).
 
@@ -42,7 +42,7 @@ Then in DSH: **Plugins → Add plugin → local directory**, and pick the clone.
 | Create | `workspaceRegistry.create(path)` then `sessionController.create({ workspaceId })` |
 | Send | `sessionController.resolveAgent`, then `agent.followup` / `agent.steer`, then `sessions.flush` (the same path the official scheduler uses) |
 | Result | Host events: `agent/inbox/claimed` (the message entered turn N), `session/event` (assistant text and tool calls of turn N, then `turn/end` with its reason), `agent/inbox/discarded`, `agent/disposed`, and `agent/status` idle as a safety net |
-| Requests | prepended listeners on the Host waterfalls `approval/request` and `user-questions/request`; a request from a target whose tracked turn runs is held and handed to the sender (in its waiting `session_send` result, or as a peer message), and resolved with its answer; on timeout, `decision: "human"`, a deleted sender, a one-way message, or plugin unload it continues down the chain to the user |
+| Requests | prepended listeners on the Host waterfalls `approval/request` and `user-questions/request`; a request from a target whose tracked turn runs is held and handed to the sender (in its waiting `session_send` result, or as a peer message), and resolved with its answer; on timeout, `decision: "human"`, a deleted sender, a one-way message, a sender without the access below, an ambiguous owner, or plugin unload it continues down the chain to the user |
 | Report back | peer message to the sender: `steer` into its running turn, otherwise `followup`, which wakes it |
 | Compact | the command runtime's `/compact` in the target's scope, else `compaction.compactNow` |
 | Archive / unarchive | `workspaceRegistry.archiveSession(id, { stopActivity })` / `unarchiveSession` |
@@ -70,9 +70,20 @@ Design choices:
 
 The result carries `response` (the last assistant text of that turn, cut at `maxReplyChars`) and, with `include_steps`, the intermediate texts and tool calls. While the sender waits, the result is its tool result; afterwards it is a `[Reply from session …]` message. The bracketed first line ends with the hop count of the message it answers (`· hop 1`), which is how a chain of new messages is counted; call and return does not add a hop. The limit itself is not written into the message.
 
+A turn can carry more than one sender's message: a `steer` joins the running turn. The turn's final text is then the answer to the turn, not to one message, so every result of that turn carries `sharedTurn: true` and the other messages in `sharedWith`. A prompt raised in such a turn has no single owner, and the plugin does not guess one: it goes to the user.
+
 Exchanges are kept in memory. A DSH restart or a plugin reload forgets them, and their held requests go to the user.
 
 A failed turn is reported once and then dropped. DSH keeps the message in the target's transcript with no reply of its own, so a later turn there can still act on it. The plugin therefore adds a `note` to a failed result, and the next message from the same sender to that session opens with a line telling the target to treat the unanswered message as abandoned. A completed exchange clears that reminder.
+
+### Who may answer a target's requests
+
+`forwardRequests` turns the forwarding on, but a sender answers only when it has the authority to do what it is approving:
+
+- its own session already runs with full file access (`sandboxPolicy`, `danger-full-access`), so answering cannot widen what it could do itself; or
+- it asked for the role with `accept_requests: true` on the message that started the turn.
+
+Otherwise the prompt goes to the user. There is no `always allow` in either case: a decision is for this call or this session only. This mirrors how DSH delegates to a subagent — the child does not gain approval rights the parent does not have.
 
 ### Deleting sessions
 
@@ -125,8 +136,9 @@ The trash keeps the newest 20 deletions (`~/.dsh/session-handoff-trash`) and pru
 | Retries of the same tool call | deduplicated |
 | Directory roots for `session_create` | `~` |
 | Create a missing directory | only with `create_directory: true` |
-| Approval prompts and questions during a turn your message started | come to you (`forwardRequests`); the user after `answerTimeoutSeconds` 600 |
+| Approval prompts and questions during a turn your message started | come to a sender that has full file access or asked with `accept_requests` (`forwardRequests`); the user otherwise, and after `answerTimeoutSeconds` 600 |
 | Persistent grants ("Always allow") and plan reviews by an agent | never |
+| A prompt in a turn carrying more than one sender's message | the user decides; no sender is guessed |
 | Answering a request of another sender's task | refused |
 | Delete or archive your own session | refused |
 | Delete or archive a running session | refused unless `stop_running: true` |

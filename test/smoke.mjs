@@ -40,6 +40,8 @@ const services = {
       ...(agents['session-new'] ? [{ sessionId: 'session-new', updatedAt: 0, running: false, blank: false, cwd: '/tmp' }] : []),
       ...(agents['session-gone'] ? [{ sessionId: 'session-gone', updatedAt: 0, running: false, blank: false, cwd: '/w/two' }] : []),
       ...(agents['session-stuck'] ? [{ sessionId: 'session-stuck', updatedAt: 0, running: false, blank: false, cwd: '/w/two' }] : []),
+      ...(agents['session-gate'] ? [{ sessionId: 'session-gate', updatedAt: 0, running: false, blank: false, cwd: '/w/two' }] : []),
+      ...(agents['session-share'] ? [{ sessionId: 'session-share', updatedAt: 0, running: false, blank: false, cwd: '/w/two' }] : []),
     ] }),
     resolveAgent: async id => (agents[id] ? { agent: agents[id] } : { error: { message: 'not found' } }),
     events: async () => ({ hasMore: true, records: [
@@ -73,6 +75,13 @@ const services = {
     resolveCallConfig: async sel => { if (sel.reasoningEffort === 'bogus') throw new Error('unknown effort'); return sel },
   },
   agents: { withoutInitiator: fn => fn() },
+}
+// Who may answer a target's permissions: a sender that already runs with full
+// file access, or one that asked with `accept_requests`. A and D hold it, B and
+// the extra senders below do not, so both sides of the gate are exercised.
+services.sandboxPolicy = {
+  defaultMode: 'workspace-write',
+  overrideOf: session => (['session-a', 'session-d'].includes(session?.header?.id) ? 'danger-full-access' : undefined),
 }
 // A fake DSH home so delete never touches ~/.dsh.
 const home = mkdtempSync(join(tmpdir(), 'dsh-home-'))
@@ -147,7 +156,11 @@ await assert.rejects(call('session_send', { session_id: 'session-b', decision: '
   const message = lastTo('session-b').m
   assert.equal(message.source.kind, 'agent-message')
   assert.match(message.content[0].text, /^\[Message from session "Alpha" \(session-a\) via dsh-session-handoff · hop 1\]/)
-  assert.match(message.content[0].text, /Your final response will be automatically forwarded to the peer agent; do not call session_send to reply/)
+  // The footer says how to answer and why answering twice is wrong, and still allows new words.
+  assert.match(message.content[0].text, /Answer it in your own conversation/)
+  assert.match(message.content[0].text, /would report it twice/)
+  assert.match(message.content[0].text, /To say something else, or to ask the peer for a decision/)
+  assert.doesNotMatch(message.content[0].text, /do not call session_send to reply/)
   // Events of another turn, and of another session, are ignored.
   emit('session/event', { id: 'session-b' }, { type: 'assistant/message', data: { turn: 7, message: { content: [{ type: 'text', text: 'unrelated' }] } } })
   emit('agent/inbox/claimed', { agent: B, message, turn: 1 })
@@ -312,6 +325,65 @@ assert.deepEqual((await call('session_read', { session_id: 'session-new' })).you
   assert.match(reply.m.content[0].text, /Status: completed\n\nResponse:\nall set/)
   assert.equal((await call('session_read', { session_id: 'session-new' })).yourMessages, undefined)
   assert.equal(await waterfall('approval/request', { agent: N, toolName: 'bash' }, async () => 'human-said'), 'human-said')
+}
+
+// Requests follow access, not trust: a sender that does not itself hold full
+// file access leaves the prompt to the user, and `accept_requests` is the
+// explicit way to take the role.
+{
+  const G = agents['session-gate'] = fakeAgent('session-gate', '/w/two')
+  const E = agents['session-e'] = fakeAgent('session-e', '/w/two')
+  const F = agents['session-f'] = fakeAgent('session-f', '/w/two')
+
+  const blocked = call('session_send', { session_id: 'session-gate', text: 'work', wait_seconds: 30 }, E)
+  await tick()
+  emit('agent/inbox/claimed', { agent: G, message: lastTo('session-gate').m, turn: 1 })
+  assert.equal(await waterfall('approval/request', { agent: G, toolName: 'bash' }, async () => 'human-said'), 'human-said',
+    'a sender without full access cannot answer for the target')
+  assert.equal((await call('session_read', { session_id: 'session-gate' }, E)).pendingRequests, undefined)
+  emit('session/event', { id: 'session-gate' }, { type: 'turn/end', data: { turn: 1, reason: { kind: 'completed' } } })
+  assert.equal((await blocked).status, 'completed')
+
+  const allowed = call('session_send', { session_id: 'session-gate', text: 'work', wait_seconds: 30, accept_requests: true }, F)
+  await tick()
+  emit('agent/inbox/claimed', { agent: G, message: lastTo('session-gate').m, turn: 2 })
+  const held = waterfall('approval/request', { agent: G, toolName: 'bash' }, async () => 'human-said')
+  await tick()
+  const [view] = (await call('session_read', { session_id: 'session-gate' }, F)).pendingRequests
+  assert.equal(view.kind, 'approval')
+  assert.equal((await call('session_send', { session_id: 'session-gate', request_id: view.requestId, decision: 'allow' }, F)).answered.outcome, 'allowed-once')
+  assert.equal(await held, 'allowed-once')
+  assert.equal((await allowed).status, 'needs-input', 'the waiting sender learns the prompt it now owns')
+  emit('session/event', { id: 'session-gate' }, { type: 'assistant/message', data: { turn: 2, step: 1, message: { content: [{ type: 'text', text: 'gated work done' }] } } })
+  emit('session/event', { id: 'session-gate' }, { type: 'turn/end', data: { turn: 2, reason: { kind: 'completed' } } })
+  await tick()
+  const reply = delivered.filter(item => item.to === 'session-f').at(-1)
+  assert.match(reply.m.content[0].text, /Status: completed/)
+  assert.match(reply.m.content[0].text, /gated work done/)
+}
+
+// Two senders on one turn: the prompt is not handed to either, and both results
+// say the text they got answers the turn rather than one message.
+{
+  const S = agents['session-share'] = fakeAgent('session-share', '/w/two')
+  const E = agents['session-e']
+  const one = call('session_send', { session_id: 'session-share', text: 'from A', wait_seconds: 30 }, A)
+  const two = call('session_send', { session_id: 'session-share', text: 'from E', wait_seconds: 30 }, E)
+  await tick()
+  const [m1, m2] = delivered.filter(item => item.to === 'session-share').map(item => item.m)
+  emit('agent/inbox/claimed', { agent: S, message: m1, turn: 1 })
+  emit('agent/inbox/claimed', { agent: S, message: m2, turn: 1 })
+  assert.equal(await waterfall('approval/request', { agent: S, toolName: 'bash' }, async () => 'human-said'), 'human-said',
+    'an ambiguous owner sends the prompt to the user')
+  emit('session/event', { id: 'session-share' }, { type: 'assistant/message', data: { turn: 1, step: 1, message: { content: [{ type: 'text', text: 'both done' }] } } })
+  emit('session/event', { id: 'session-share' }, { type: 'turn/end', data: { turn: 1, reason: { kind: 'completed' } } })
+  const [r1, r2] = await Promise.all([one, two])
+  assert.equal(r1.status, 'completed')
+  assert.equal(r1.response, 'both done')
+  assert.equal(r1.sharedTurn, true)
+  assert.deepEqual(r1.sharedWith.map(item => item.messageId), [r2.messageId])
+  assert.equal(r2.sharedTurn, true)
+  assert.deepEqual(r2.sharedWith.map(item => item.messageId), [r1.messageId])
 }
 
 // A sender blocked in session_send gets the request in its result, answers, and keeps waiting.
