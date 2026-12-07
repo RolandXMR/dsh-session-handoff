@@ -7,7 +7,7 @@ An agent in one session can:
 1. **Create** a new top-level session in a workspace, including a brand-new directory, and hand it a first message.
 2. **List** sessions and workspaces as structured rows.
 3. **Read** another session, and **send** it a message that starts a turn even when it is idle.
-4. **Run commands** in another session: `/compact`, and `/goal` show, set, edit, clear (pause and resume are opt-in).
+4. **Run commands** in another session: `/compact`, `/goal` show, set, edit, clear (pause and resume are opt-in), and **switch its model** (also at creation).
 5. **Answer for** a session it handed work to: that session's tool approvals and questions (for example computer-use application access) go to the creating agent first, and to the user only if the agent does not answer.
 6. **Archive, unarchive, or delete** another session. DSH itself only archives; delete also removes the session's files (to a trash folder by default).
 
@@ -19,7 +19,7 @@ It ships **7 agent tools** and **1 agent skill**:
 | tool | `session_read` | Read a session's recent messages without waking it |
 | tool | `session_create` | New session in a (new) workspace, optional first message |
 | tool | `session_send` | Peer message that wakes the target; optional wait for reply |
-| tool | `session_command` | `compact`, `goal` actions, or `answerer` (who answers a session's prompts) |
+| tool | `session_command` | `compact`, `goal` actions, `answerer` (who answers a session's prompts), or `model` (show or switch a session's model) |
 | tool | `session_respond` | Answer a managed session's approval prompt or question |
 | tool | `session_delete` | Delete, archive, or unarchive a session (archived ones included) |
 | skill | `session-handoff` | Handoff workflow and peer-message etiquette, loaded on demand |
@@ -55,6 +55,20 @@ Design choices:
 - **No runtime dependencies.** Services are reached through `ctx.get`, so the bundle installs without resolving `@deepseek-ai/*` packages.
 - **Subagents are excluded.** Tools are registered with a `when` condition that admits only top-level sessions.
 
+### Model switching
+
+`session_command` with `command: "model"` shows a session's model (`list_models: true` adds the available models by provider; `model` and `provider` then filter that list) or, with `action: "set"`, switches it: pass `model` (and `provider` when the id exists in several providers) and optionally `reasoning_effort`. `session_create` takes the same `provider`, `model`, and `reasoning_effort` for the new session. The switch records a `model/selection` event, exactly as the composer's model picker does, and takes effect from the session's next step; DSH adds its own model-switch notice to the conversation. Unlike the picker, it does not change the user's default model for new sessions.
+
+### Agent answerer
+
+A session created with `session_create` is managed by its creator unless `answerer: "human"` is passed; `session_command` with `command: "answerer"` sets, shows, or clears this for any session. The managing agent receives each approval prompt or question as a message (or in its pending wait result) and answers with `session_respond`. The user sees nothing unless the agent passes the request on or does not answer within `answerTimeoutSeconds` (600). Persistent grants such as computer-use "Always allow" stay with the user unless `allowPersistentGrants` is on. Operating-system permissions (macOS Accessibility, Screen Recording) are outside DSH and still need the user once.
+
+The delegation map is stored in `~/.dsh/storages/session-handoff-answerers.json`.
+
+### Deleting sessions
+
+DSH 0.2.x has no session-delete API, only archive. `session_delete` archives first, so the session can never take another step, then moves its files out. The session's Agent may stay in memory until DSH restarts; the plugin hides it from its own tools, and DSH drops it on restart because its log is gone. To restore, move the folders from the trash back to the same place under `~/.dsh` and restart DSH.
+
 ## Verified live (DSH 0.2.2-rc.5 Desktop, 2026-12-07)
 
 | Check | Result |
@@ -72,16 +86,10 @@ Design choices:
 | Peer frame without `wait_seconds` | ok: an FYI message got no reply |
 | `include_archived` on `session_list`; `session_read` of an archived session | ok |
 | Code reload after editing the linked package | ok: toggle the plugin off and on in Plugins (no restart needed once installed) |
-
-### Agent answerer
-
-A session created with `session_create` is managed by its creator unless `answerer: "human"` is passed; `session_command` with `command: "answerer"` sets, shows, or clears this for any session. The managing agent receives each approval prompt or question as a message (or in its pending wait result) and answers with `session_respond`. The user sees nothing unless the agent passes the request on or does not answer within `answerTimeoutSeconds` (600). Persistent grants such as computer-use "Always allow" stay with the user unless `allowPersistentGrants` is on. Operating-system permissions (macOS Accessibility, Screen Recording) are outside DSH and still need the user once.
-
-The delegation map is stored in `~/.dsh/storages/session-handoff-answerers.json`.
-
-### Deleting sessions
-
-DSH 0.2.x has no session-delete API, only archive. `session_delete` archives first, so the session can never take another step, then moves its files out. The session's Agent may stay in memory until DSH restarts; the plugin hides it from its own tools, and DSH drops it on restart because its log is gone. To restore, move the folders from the trash back to the same place under `~/.dsh` and restart DSH.
+| `compact` on Relay Check (0.4.0 session) | ok: `Compacted 99 history items (~89229 tokens)`; next `session_send` answered `healthy` with its earlier context intact |
+| `model` show with `list_models` and a `model` filter | ok: `hydrogen` returned the four Gemini 4 Hydrogen variants |
+| `model` set to `cursor-subscription/gemini-4-hydrogen-high`, then back to `sipo/gpt-6.1-sol-algorithm` with `reasoning_effort: high` | ok: the log shows `model/selection`, DSH's model-changed notice, and the next request header on the new route; the reply named the new model; the user's default model stayed unchanged |
+| `session_delete` of two test sessions with `stop_running` and `remove_empty_workspace` | ok: logs moved to `~/.dsh/session-handoff-trash/…`, both workspaces unregistered, sessions gone from the sidebar (0.4.0 also removes the emptied project folder) |
 
 ## Guards
 

@@ -1,7 +1,7 @@
 {
   "name": "dsh-session-handoff",
-  "version": "0.3.0",
-  "description": "Session handoff and communication for DeepSeek Harness: agents list, read, create, and message other sessions, and run /goal or /compact in them.",
+  "version": "0.4.0",
+  "description": "Session handoff and communication for DeepSeek Harness: agents list, read, create, and message other sessions, run /goal or /compact or switch the model in them, answer their prompts, and archive or delete them.",
   "license": "MIT",
   "author": "RolandXMR",
   "repository": { "type": "git", "url": "git+https://github.com/RolandXMR/dsh-session-handoff.git" },

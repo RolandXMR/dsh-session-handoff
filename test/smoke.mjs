@@ -8,8 +8,10 @@ import { apply } from '../index.js'
 const delivered = []
 function fakeAgent(id, cwd, extra = {}) {
   const events = []
+  let selection = { provider: 'sipo', model: 'gpt-x' }
   return {
     id,
+    model: { current: () => selection, select: s => { selection = { ...s } } },
     session: { header: { id, cwd, agentPreset: 'standard', delegationDepth: 0, ...extra }, ownEvents: () => events },
     events,
     followup: m => delivered.push({ to: id, m, mode: 'queue' }),
@@ -59,6 +61,14 @@ const services = {
     create: async p => { const w = { id: 'ws-new', path: p, title: null, sessionIds: [] }; workspaces.push(w); return w },
   },
   sessions: { flush: async () => true },
+  llm: {
+    listProviders: () => [{ id: 'sipo', name: 'Sipo' }, { id: 'cursor-subscription', name: 'Cursor' }, { id: 'broken', name: 'Broken' }],
+    listModels: async id => {
+      if (id === 'broken') throw new Error('offline')
+      return id === 'sipo' ? [{ id: 'gpt-x', name: 'GPT X' }, { id: 'shared', name: 'S' }] : [{ id: 'gemini-4-hydrogen-high', name: 'Gemini 4 Hydrogen' }, { id: 'shared', name: 'S' }]
+    },
+    resolveCallConfig: async sel => { if (sel.reasoningEffort === 'bogus') throw new Error('unknown effort'); return sel },
+  },
   agents: { withoutInitiator: fn => fn() },
   goals: {
     get: () => goal,
@@ -284,6 +294,8 @@ assert.equal(existsSync(join(home, 'rewind-snapshots', 'session-b')), false)
 assert.equal(existsSync(join(gone.trash, 'sessions', '--w-two--', 'session-b', 'session.v4.jsonl.zstd')), true, 'trash mirrors home')
 assert.equal(existsSync(join(gone.trash, 'storages', 'session_projcache', 'sessions', 'session-b.json')), true)
 assert.equal(existsSync(logDir('session-old')), true, 'siblings untouched')
+assert.equal(existsSync(join(home, 'sessions', '--w-two--')), true, 'non-empty project folder kept')
+assert.equal(existsSync(join(home, 'rewind-snapshots')), true, 'side-file parents kept')
 assert.deepEqual(detached, ['session-b'])
 assert.equal(gone.workspace.removed, false, JSON.stringify(gone.workspace))
 assert.equal((await call('session_list', { include_archived: true })).sessions.some(s => s.id === 'session-b'), false, 'deleted is hidden')
@@ -297,7 +309,41 @@ assert.equal(registry.archivedSessionIds.includes('session-old'), false)
 assert.equal((await call('session_delete', { session_id: 'session-old', action: 'archive' })).status, 'success')
 const old = await call('session_delete', { session_id: 'session-old', remove_empty_workspace: true })
 assert.equal(old.status, 'success')
+assert.equal(existsSync(join(home, 'sessions', '--w-two--')), false, 'empty project folder removed')
+assert.equal(existsSync(join(home, 'sessions')), true)
 assert.equal(old.workspace.removed, true, JSON.stringify(old.workspace))
 assert.equal(workspaces.some(w => w.id === 'ws2'), false)
 assert.ok(homedir())
+// model: show, list, set, refusals, and session_create with a model.
+{
+  const M = agents['session-m'] = fakeAgent('session-m', '/w/two')
+  const shown = await call('session_command', { session_id: 'session-m', command: 'model' })
+  assert.deepEqual(shown.model, { provider: 'sipo', model: 'gpt-x' })
+  assert.equal(shown.available, undefined)
+  const listedModels = await call('session_command', { session_id: 'session-m', command: 'model', list_models: true })
+  assert.equal(listedModels.available.groups.length, 2)
+  assert.equal(listedModels.available.failures[0].provider, 'broken')
+  const filtered = await call('session_command', { session_id: 'session-m', command: 'model', list_models: true, model: 'HYDROGEN' })
+  assert.deepEqual(filtered.available.groups.map(g => [g.provider, g.models.map(m => m.id)]), [['cursor-subscription', ['gemini-4-hydrogen-high']]])
+  assert.equal((await call('session_command', { session_id: 'session-m', command: 'model', list_models: true, provider: 'sipo' })).available.groups.length, 1)
+  const set = await call('session_command', { session_id: 'session-m', command: 'model', action: 'set', model: 'gemini-4-hydrogen-high' })
+  assert.equal(set.status, 'success')
+  assert.deepEqual(set.previous, { provider: 'sipo', model: 'gpt-x' })
+  assert.deepEqual(set.model, { provider: 'cursor-subscription', model: 'gemini-4-hydrogen-high' })
+  const missing = await call('session_command', { session_id: 'session-m', command: 'model', action: 'set', model: 'hydrogen' })
+  assert.equal(missing.status, 'error')
+  assert.deepEqual(missing.similar, ['cursor-subscription/gemini-4-hydrogen-high'])
+  assert.equal((await call('session_command', { session_id: 'session-m', command: 'model', action: 'set', model: 'shared' })).status, 'error', 'ambiguous id')
+  const effort = await call('session_command', { session_id: 'session-m', command: 'model', action: 'set', provider: 'sipo', model: 'gpt-x', reasoning_effort: 'bogus' })
+  assert.equal(effort.status, 'error')
+  assert.equal(M.model.current().model, 'gemini-4-hydrogen-high', 'failed switch keeps the selection')
+  assert.equal((await call('session_command', { session_id: 'session-m', command: 'model', action: 'clear' })).status, 'error')
+  delete agents['session-new']
+  const made = await call('session_create', { path: tmpdir(), title: 'M', model: 'gemini-4-hydrogen-high', reasoning_effort: 'high' })
+  assert.deepEqual(made.model, { provider: 'cursor-subscription', model: 'gemini-4-hydrogen-high', reasoningEffort: 'high' })
+  const badModel = await call('session_create', { path: tmpdir(), title: 'M2', model: 'nope' })
+  assert.equal(badModel.model, undefined)
+  assert.match(badModel.notes.join(' '), /Model not switched/)
+}
+
 console.log('smoke ok')

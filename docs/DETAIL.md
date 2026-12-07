@@ -10,7 +10,7 @@ Agents in one DSH session can find, read, create, and message other sessions, an
 | `session_read` | Reads the newest messages of a session, archived ones included, without waking it. Pages backwards. |
 | `session_create` | Creates a session in a workspace. Registers a new directory as a workspace, and creates the directory when asked. Can send a first message. |
 | `session_send` | Sends a message that starts a turn in the target, even when it is idle. Can wait for the reply. |
-| `session_command` | Compacts an idle session; shows, sets, edits, or clears its goal; or shows, sets, or clears who answers its prompts. |
+| `session_command` | Compacts an idle session; shows, sets, edits, or clears its goal; shows, sets, or clears who answers its prompts; or shows or switches its model. |
 | `session_respond` | Answers a tool approval or question that a managed session is waiting on. Sessions you create are managed by you unless you choose otherwise. |
 | `session_delete` | Deletes, archives, or unarchives a session. Delete archives it first, then moves its files and its subagent sessions to a trash folder. |
 

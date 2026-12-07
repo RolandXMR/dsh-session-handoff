@@ -1,7 +1,7 @@
 {
   "meta": {
     "title": "Session handoff",
-    "description": "Lets agents list, read, create, and message other sessions, including sessions in new workspaces, run /goal or /compact in them, answer their approval prompts and questions, and archive or delete them. Adds 7 tools for top-level sessions and the session-handoff skill.",
+    "description": "Lets agents list, read, create, and message other sessions, including sessions in new workspaces, run /goal or /compact or switch the model in them, answer their approval prompts and questions, and archive or delete them. Adds 7 tools for top-level sessions and the session-handoff skill.",
     "detail": "docs/DETAIL.md"
   }
 }

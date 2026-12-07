@@ -1,6 +1,6 @@
 ---
 name: session-handoff
-description: Hand work to another DSH session or coordinate with one, using the session_list, session_read, session_create, session_send, session_command, session_respond, and session_delete tools. Use when the user asks to hand off, continue elsewhere, start a parallel session in another workspace, check on or message another session, run /goal or /compact in another session, answer another session's approval prompts, or archive or delete one.
+description: Hand work to another DSH session or coordinate with one, using the session_list, session_read, session_create, session_send, session_command, session_respond, and session_delete tools. Use when the user asks to hand off, continue elsewhere, start a parallel session in another workspace, check on or message another session, run /goal or /compact or switch the model in another session, answer another session's approval prompts, or archive or delete one.
 ---
 
 # Session handoff
@@ -13,7 +13,7 @@ Seven tools act on other top-level sessions. They are not subagents: a session y
 | `session_read` | Read what another session said, without waking it. |
 | `session_create` | Start a new session in a workspace, optionally in a new directory, with a first message. |
 | `session_send` | Message another session. It wakes the session and starts a turn. |
-| `session_command` | Compact another session; show, set, edit, or clear its goal; or set who answers its prompts (`answerer`). |
+| `session_command` | Compact another session; show, set, edit, or clear its goal; set who answers its prompts (`answerer`); or show or switch its model (`model`). |
 | `session_respond` | Answer an approval prompt or question from a session you manage. |
 | `session_delete` | Delete, archive, or unarchive another session. |
 
@@ -48,6 +48,7 @@ Seven tools act on other top-level sessions. They are not subagents: a session y
 - `compact` needs the target to be idle. A `busy` result means it is running; try later.
 - Goal `set` fails when the target already has an unfinished goal; use `edit` or `clear` first.
 - Goal `pause` and `resume` are off by default, because DSH lets only a human pause or resume a goal. Ask the user to do it in that session.
+- `model`: `action: "show"` (add `list_models: true` to see what is available; filter it with `model: "hydrogen"` or `provider`, since the full list is long) or `action: "set"` with `model`, plus `provider` when the id is ambiguous and optional `reasoning_effort`. It applies from the target's next step and leaves the user's default model alone. `session_create` takes the same three arguments.
 - You cannot use these tools on your own session. For your own goal, use the built-in goal tools.
 
 ## Answer for sessions you manage
