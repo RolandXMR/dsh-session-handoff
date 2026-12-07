@@ -27,7 +27,6 @@ const workspaces = [
   { id: 'ws1', path: '/w/one', title: 'one', sessionIds: ['session-a'] },
   { id: 'ws2', path: '/w/two', title: 'two', sessionIds: ['session-b', 'session-old'] },
 ]
-let goal
 const services = {
   sessionController: {
     list: async () => ({ items: [
@@ -70,14 +69,8 @@ const services = {
     resolveCallConfig: async sel => { if (sel.reasoningEffort === 'bogus') throw new Error('unknown effort'); return sel },
   },
   agents: { withoutInitiator: fn => fn() },
-  goals: {
-    get: () => goal,
-    create: (_a, r) => (goal = { id: 'g1', revision: 1, objective: r.objective, phase: 'active', roundsStarted: 0, maxGoalRounds: 10 }),
-    clear: () => { goal = undefined },
-    pause: () => { throw new Error('should be refused') },
-  },
 }
-// A fake DSH home so the answerer store and delete never touch ~/.dsh.
+// A fake DSH home so delete never touches ~/.dsh.
 const home = mkdtempSync(join(tmpdir(), 'dsh-home-'))
 mkdirSync(join(home, 'sessions'), { recursive: true })
 const logDir = id => join(home, 'sessions', '--w-two--', id)
@@ -98,8 +91,19 @@ const waterfall = (name, request, inner) => {
   const dispatch = () => { const fn = chain.shift(); return fn === undefined ? inner() : fn(request, dispatch) }
   return dispatch()
 }
-apply(ctx, { allowedRoots: [tmpdir(), '~'], minSendIntervalSeconds: 10 })
-assert.deepEqual([...tools.keys()].sort(), ['session_command', 'session_create', 'session_delete', 'session_list', 'session_read', 'session_respond', 'session_send'])
+const emit = (name, ...args) => { for (const fn of hooks[name] ?? []) fn(...args) }
+const tick = (ms = 10) => new Promise(resolve => setTimeout(resolve, ms))
+const lastTo = id => delivered.filter(item => item.to === id).at(-1)
+/** Play one target turn for the message last delivered to it. */
+function playTurn(agent, turn, { text = 'done!', end = { kind: 'completed' }, tools = [] } = {}) {
+  const message = lastTo(agent.id).m
+  emit('agent/inbox/claimed', { agent, message, turn })
+  for (const name of tools) emit('session/event', { id: agent.id }, { type: 'tool/call', seq: 100, data: { turn, step: 1, name, arguments: '{}' } })
+  if (text !== null) emit('session/event', { id: agent.id }, { type: 'assistant/message', seq: 101, data: { turn, step: 1, message: { content: [{ type: 'text', text }] } } })
+  emit('session/event', { id: agent.id }, { type: 'turn/end', seq: 102, data: { turn, reason: end } })
+}
+apply(ctx, { allowedRoots: [tmpdir(), '~'], minSendIntervalSeconds: 1, maxSendsPerMinute: 20 })
+assert.deepEqual([...tools.keys()].sort(), ['session_command', 'session_create', 'session_delete', 'session_list', 'session_read', 'session_send'])
 assert.equal(tools.get('session_list').opts.when({ agent: C }), false, 'hidden from subagents')
 assert.equal(tools.get('session_list').opts.when({ agent: A }), true)
 
@@ -121,14 +125,32 @@ assert.equal(read.nextBeforeSeq, 8)
 await assert.rejects(call('session_send', { session_id: 'session-a', text: 'x' }), /own session/)
 await assert.rejects(call('session_send', { session_id: 'session-old', text: 'x' }), /archived/)
 await assert.rejects(call('session_send', { session_id: 'session-c', text: 'x' }), /subagent/)
-const sent = await call('session_send', { session_id: 'session-b', text: 'please do X', wait_seconds: 5 }, A, 'call-1')
-assert.equal(sent.delivered, true)
-assert.equal(sent.reply[0].text, 'done!')
-assert.equal(delivered.at(-1).m.source.kind, 'agent-message')
-assert.match(delivered.at(-1).m.content[0].text, /via session-handoff · hop 1\/3/)
-assert.match(delivered.at(-1).m.content[0].text, /sender is waiting/)
-assert.equal((await call('session_send', { session_id: 'session-b', text: 'please do X' }, A, 'call-1')).replayed, true, 'retry dedupe')
-await assert.rejects(call('session_send', { session_id: 'session-b', text: 'again' }), /Rate limit/)
+await assert.rejects(call('session_send', { session_id: 'session-b', decision: 'allow' }), /need request_id/)
+
+// Call and return: the sender waits and gets the final response of the turn its message started.
+{
+  const pending = call('session_send', { session_id: 'session-b', text: 'please do X', wait_seconds: 5, include_steps: true }, A, 'call-1')
+  await tick()
+  const message = lastTo('session-b').m
+  assert.equal(message.source.kind, 'agent-message')
+  assert.match(message.content[0].text, /^\[Message from session "Alpha" \(session-a\) via dsh-session-handoff · hop 1\]/)
+  assert.match(message.content[0].text, /Your final response will be automatically forwarded to the peer agent; do not call session_send to reply/)
+  // Events of another turn, and of another session, are ignored.
+  emit('session/event', { id: 'session-b' }, { type: 'assistant/message', data: { turn: 7, message: { content: [{ type: 'text', text: 'unrelated' }] } } })
+  emit('agent/inbox/claimed', { agent: B, message, turn: 1 })
+  emit('session/event', { id: 'session-b' }, { type: 'assistant/message', data: { turn: 1, step: 1, message: { content: [{ type: 'text', text: 'looking' }] } } })
+  emit('session/event', { id: 'session-x' }, { type: 'turn/end', data: { turn: 1, reason: { kind: 'completed' } } })
+  emit('session/event', { id: 'session-b' }, { type: 'tool/call', data: { turn: 1, step: 1, name: 'bash', arguments: '{"command":"ls"}' } })
+  emit('session/event', { id: 'session-b' }, { type: 'assistant/message', data: { turn: 1, step: 2, message: { content: [{ type: 'reasoning', text: 'hmm' }, { type: 'text', text: 'done!' }] } } })
+  emit('session/event', { id: 'session-b' }, { type: 'turn/end', data: { turn: 1, reason: { kind: 'completed' } } })
+  const sent = await pending
+  assert.equal(sent.status, 'completed', JSON.stringify(sent))
+  assert.equal(sent.response, 'done!')
+  assert.deepEqual(sent.steps.map(step => step.kind), ['text', 'tool'])
+  assert.equal(delivered.filter(item => item.to === 'session-a').length, 0, 'a waiting sender gets no separate reply message')
+  assert.equal((await call('session_send', { session_id: 'session-b', text: 'please do X' }, A, 'call-1')).replayed, true, 'retry dedupe')
+  await assert.rejects(call('session_send', { session_id: 'session-b', text: 'again' }), /Rate limit/)
+}
 
 // Hop limit: B's latest user message is a hop-3 peer message.
 // Real order: turn/start, the peer message, then context messages DSH appends.
@@ -139,15 +161,48 @@ B.events.push(
   { type: 'user/message', data: { source: { kind: 'time-context' }, content: [{ type: 'text', text: 'time' }] } },
 )
 await assert.rejects(call('session_send', { session_id: 'session-a', text: 'loop' }, B), /Hop limit/)
-// A new turn with a hop-1 peer message sends at hop 2.
+// A new turn with a hop-1 peer message sends at hop 2; a quoted marker deeper in a message does not count.
 const D = fakeAgent('session-d', '/w/two')
 agents['session-d'] = D
 D.events.push(
   { type: 'turn/start', data: { turn: 1 } },
-  { type: 'user/message', data: { source: { kind: 'agent-message' }, content: [{ type: 'text', text: '[Message from y via session-handoff · hop 1/3]' }] } },
+  { type: 'user/message', data: { source: { kind: 'agent-message' }, content: [{ type: 'text', text: '[Message from y via dsh-session-handoff · hop 1]' }] } },
+  { type: 'user/message', data: { source: { kind: 'agent-message' }, content: [{ type: 'text', text: 'quote: [Message from z via session-handoff · hop 3/3]' }] } },
   { type: 'user/message', data: { source: { kind: 'skill-catalog' }, content: [{ type: 'text', text: 'skills' }] } },
 )
-assert.equal((await call('session_send', { session_id: 'session-a', text: 'reply' }, D)).hop, 2)
+
+// Without waiting, the result arrives later as a message that wakes the sender.
+{
+  const queued = await call('session_send', { session_id: 'session-a', text: 'reply' }, D)
+  assert.equal(queued.hop, 2)
+  assert.equal(queued.status, 'queued')
+  assert.match(queued.note, /arrive as a message/)
+  playTurn(A, 4, { text: 'partial', end: { kind: 'error', error: { message: 'rate limited by provider', code: 'RATE_LIMIT' } } })
+  await tick()
+  const notice = lastTo('session-d')
+  assert.ok(notice, 'failure reported to the sender')
+  assert.equal(notice.mode, 'queue', 'an idle sender is woken')
+  assert.equal(notice.m.source.senderSessionId, 'session-a')
+  const text = notice.m.content[0].text
+  assert.match(text, /^\[Reply from session "Alpha" \(session-a\) via dsh-session-handoff · hop 1\]/, 'reply keeps the sender at its own depth')
+  assert.match(text, /Status: failed/)
+  assert.match(text, /rate limited by provider/)
+  assert.match(text, /Last response:\npartial/)
+  assert.match(text, /Retry with session_send/)
+  assert.match(text, /Note: The message stays in that session's transcript without a reply/)
+
+  // DSH keeps the unanswered message in the target's transcript, so a later
+  // turn there could act on it; the next message from the same sender says so.
+  await tick(1100)
+  await call('session_send', { session_id: 'session-a', text: 'second try' }, D)
+  assert.match(lastTo('session-a').m.content[0].text, /\[An earlier message you received from this session ended in a failed turn with no reply/)
+  playTurn(A, 5, { text: 'recovered' })
+  await tick()
+  await tick(1100)
+  // A completed answer clears the reminder.
+  await call('session_send', { session_id: 'session-a', text: 'third' }, D)
+  assert.doesNotMatch(lastTo('session-a').m.content[0].text, /failed turn with no reply/)
+}
 
 const dir = join(mkdtempSync(join(tmpdir(), 'dsh-sh-')), 'new', 'project')
 await assert.rejects(call('session_create', { path: dir }), /does not exist/)
@@ -157,76 +212,157 @@ assert.equal(existsSync(dir), true)
 assert.equal(created.workspace.created, true)
 assert.equal(created.sessionId, 'session-new')
 assert.equal(created.delivered, true, JSON.stringify(created))
+assert.equal(created.status, 'queued')
 assert.equal(created.agentPreset, 'standard')
-assert.equal(created.answerer, 'you', 'creator answers by default')
-assert.ok(existsSync(join(home, 'storages', 'session-handoff-answerers.json')), 'delegation persisted in the DSH home')
-assert.equal((await call('session_list', { query: 'session-new' })).total >= 0, true)
+assert.equal(created.answerer, undefined)
+assert.equal((await call('session_list', { query: 'session-new' })).total, 1)
 
-// Answerer: a tool approval in the managed session goes to its creator.
+// Requests: while the turn started by A's message runs, its approvals and questions come to A.
 const N = agents['session-new']
-const sentBefore = delivered.length
-const approval = waterfall('approval/request', { agent: N, toolName: 'bash', reason: 'needs network' }, async () => 'human-said')
-await new Promise(resolve => setTimeout(resolve, 10))
-const notice = delivered.slice(sentBefore).find(item => item.to === 'session-a')
-assert.ok(notice, 'manager notified')
-assert.match(notice.m.content[0].text, /needs an answer from you/)
-assert.equal(notice.m.source.senderSessionId, 'session-new')
-const pendingNow = (await call('session_read', { session_id: 'session-new' })).pendingRequests
-assert.equal(pendingNow.length, 1)
-await assert.rejects(call('session_respond', { session_id: 'session-new', decision: 'allow' }, D), /Only the managing session/)
-assert.equal((await call('session_respond', { session_id: 'session-new', decision: 'allow' })).outcome, 'allowed-once')
-assert.equal(await approval, 'allowed-once')
+emit('agent/inbox/claimed', { agent: N, message: lastTo('session-new').m, turn: 1 })
+assert.deepEqual((await call('session_read', { session_id: 'session-new' })).yourMessages.map(m => m.status), ['running'])
+{
+  const approval = waterfall('approval/request', { agent: N, toolName: 'bash', reason: 'needs network' }, async () => 'human-said')
+  await tick()
+  const notice = lastTo('session-a')
+  assert.ok(notice, 'sender notified')
+  assert.match(notice.m.content[0].text, /^\[Request from session/)
+  assert.match(notice.m.content[0].text, /Tool approval: bash/)
+  const [view] = (await call('session_read', { session_id: 'session-new' })).pendingRequests
+  assert.equal(view.kind, 'approval')
+  assert.equal((await call('session_read', { session_id: 'session-new' }, D)).pendingRequests, undefined, 'only the sender sees them')
+  await assert.rejects(call('session_send', { session_id: 'session-new', request_id: view.requestId, decision: 'allow' }, D), /belongs to the session that sent/)
+  await assert.rejects(call('session_send', { session_id: 'session-new', request_id: view.requestId, text: 'ok' }), /needs decision/)
+  const answered = await call('session_send', { session_id: 'session-new', request_id: view.requestId, decision: 'allow' })
+  assert.equal(answered.answered.outcome, 'allowed-once')
+  assert.equal(answered.status, 'running')
+  assert.equal(await approval, 'allowed-once')
+  await assert.rejects(call('session_send', { session_id: 'session-new', request_id: view.requestId, decision: 'allow' }), /No pending request/)
+}
 
-// A computer-use style approval question: allow for this session; "always" is refused by default.
-const cuaQuestion = () => waterfall('user-questions/request', { agent: N, questions: [{
-  id: 'cua-app-access', question: 'Allow computer use to control X?', detail: 'scope',
-  options: [{ label: 'Allow for this session' }, { label: 'Deny' }, { label: 'Always allow' }],
-  intent: { kind: 'approval', approve: 'Allow for this session', reject: 'Deny', always: 'Always allow' },
-}] }, async () => ({ answers: [{ id: 'cua-app-access', selected: ['Deny'] }] }))
-const q1 = cuaQuestion()
-await new Promise(resolve => setTimeout(resolve, 10))
-await assert.rejects(call('session_respond', { session_id: 'session-new', decision: 'always' }), /Persistent grants are off/)
-await assert.rejects(call('session_respond', { session_id: 'session-new', answer: 'sure, go ahead' }), /approval prompt/)
-await call('session_respond', { session_id: 'session-new', decision: 'allow' })
-assert.deepEqual(await q1, { answers: [{ id: 'cua-app-access', selected: ['Allow for this session'] }] })
-const q2 = cuaQuestion()
-await new Promise(resolve => setTimeout(resolve, 10))
-assert.equal((await call('session_respond', { session_id: 'session-new', decision: 'human' })).status, 'passed-to-user')
-assert.deepEqual(await q2, { answers: [{ id: 'cua-app-access', selected: ['Deny'] }] }, 'human answer path')
+// A computer-use style approval prompt: allow for this session; "always" is never offered or accepted.
+{
+  const cuaQuestion = () => waterfall('user-questions/request', { agent: N, questions: [{
+    id: 'cua-app-access', question: 'Allow computer use to control X?', detail: 'scope',
+    options: [{ label: 'Allow for this session' }, { label: 'Deny' }, { label: 'Always allow' }],
+    intent: { kind: 'approval', approve: 'Allow for this session', reject: 'Deny', always: 'Always allow' },
+  }] }, async () => ({ answers: [{ id: 'cua-app-access', selected: ['Deny'] }] }))
+  const q1 = cuaQuestion()
+  await tick()
+  const [view] = (await call('session_read', { session_id: 'session-new' })).pendingRequests
+  assert.deepEqual(view.questions[0].options, ['Allow for this session', 'Deny'])
+  await assert.rejects(call('session_send', { session_id: 'session-new', request_id: view.requestId, answers: [{ id: 'cua-app-access', selected: ['Always allow'] }] }), /not an option/)
+  await assert.rejects(call('session_send', { session_id: 'session-new', request_id: view.requestId, text: 'sure, go ahead' }), /approval prompt/)
+  await call('session_send', { session_id: 'session-new', request_id: view.requestId, decision: 'allow' })
+  assert.deepEqual(await q1, { answers: [{ id: 'cua-app-access', selected: ['Allow for this session'] }] })
+  const q2 = cuaQuestion()
+  await tick()
+  const [second] = (await call('session_read', { session_id: 'session-new' })).pendingRequests
+  assert.equal((await call('session_send', { session_id: 'session-new', request_id: second.requestId, decision: 'human' })).answered.outcome, 'passed-to-user')
+  assert.deepEqual(await q2, { answers: [{ id: 'cua-app-access', selected: ['Deny'] }] }, 'human answer path')
+  // Plan reviews stay with the user.
+  assert.equal(await waterfall('user-questions/request', { agent: N, questions: [{ id: 'p', question: 'Plan?', intent: { kind: 'plan-review', approve: 'Go' } }] }, async () => 'human-plan'), 'human-plan')
+}
 
-// Ordinary questions: option label or free text.
-const q3 = waterfall('user-questions/request', { agent: N, questions: [{ id: 'q', question: 'Which DB?', options: [{ label: 'sqlite' }, { label: 'postgres' }] }] }, async () => 'unused')
-await new Promise(resolve => setTimeout(resolve, 10))
-await call('session_respond', { session_id: 'session-new', answer: 'postgres' })
-assert.deepEqual(await q3, { answers: [{ id: 'q', selected: ['postgres'] }] })
+// Ordinary questions: text is an option label or free text.
+{
+  const q3 = waterfall('user-questions/request', { agent: N, questions: [{ id: 'q', question: 'Which DB?', options: [{ label: 'sqlite' }, { label: 'postgres' }] }] }, async () => 'unused')
+  await tick()
+  const [view] = (await call('session_read', { session_id: 'session-new' })).pendingRequests
+  assert.match(lastTo('session-a').m.content[0].text, /Question \(q\): Which DB\?/)
+  await call('session_send', { session_id: 'session-new', request_id: view.requestId, text: 'postgres' })
+  assert.deepEqual(await q3, { answers: [{ id: 'q', selected: ['postgres'] }] })
+  const q4 = waterfall('user-questions/request', { agent: N, questions: [{ id: 'q', question: 'Name?', options: [{ label: 'a' }] }] }, async () => 'unused')
+  await tick()
+  const [free] = (await call('session_read', { session_id: 'session-new' })).pendingRequests
+  await call('session_send', { session_id: 'session-new', request_id: free.requestId, text: 'call it zeta' })
+  assert.deepEqual(await q4, { answers: [{ id: 'q', selected: [], custom: 'call it zeta' }] })
+}
 
-// A manager blocked waiting on its session gets the request in the wait result instead of a deadlock.
-assert.equal((await call('session_command', { session_id: 'session-b', command: 'answerer', action: 'set' }, D)).answerer, 'you')
-assert.equal((await call('session_command', { session_id: 'session-b', command: 'answerer' }, A)).answerer, 'session-d')
-const realWait = services.sessionController.wait
-services.sessionController.wait = (_req, signal) => new Promise((_, reject) => signal.addEventListener('abort', () => reject(signal.reason), { once: true }))
-const toD = delivered.length
-const waiting = call('session_send', { session_id: 'session-b', text: 'do the thing', wait_seconds: 30 }, D)
-await new Promise(resolve => setTimeout(resolve, 20))
-const heldForD = waterfall('approval/request', { agent: B, toolName: 'write_file' }, async () => 'human-said')
-const early = await waiting
-assert.equal(early.waitResult, 'needs-answer', JSON.stringify(early))
-assert.equal(early.pendingRequests[0].tool, 'write_file')
-assert.equal(delivered.slice(toD).some(item => item.to === 'session-d'), false, 'no duplicate notice to a waiting manager')
-await call('session_respond', { session_id: 'session-b', request_id: early.pendingRequests[0].requestId, decision: 'deny' }, D)
-assert.equal(await heldForD, 'rejected')
-services.sessionController.wait = realWait
-assert.equal((await call('session_command', { session_id: 'session-b', command: 'answerer', action: 'clear' }, D)).answerer, 'human')
-
-// Sessions without a manager ask the human as before.
-assert.equal(await waterfall('approval/request', { agent: B, toolName: 'bash' }, async () => 'human-said'), 'human-said')
 // Cancellation while held.
-const aborter = new AbortController()
-const cancelled = waterfall('approval/request', { agent: N, toolName: 'bash', signal: aborter.signal }, async () => 'human-said')
-await new Promise(resolve => setTimeout(resolve, 10))
-aborter.abort()
-assert.equal(await cancelled, 'cancelled')
-assert.equal((await call('session_read', { session_id: 'session-new' })).pendingRequests, undefined)
+{
+  const aborter = new AbortController()
+  const cancelled = waterfall('approval/request', { agent: N, toolName: 'bash', signal: aborter.signal }, async () => 'human-said')
+  await tick()
+  aborter.abort()
+  assert.equal(await cancelled, 'cancelled')
+  assert.equal((await call('session_read', { session_id: 'session-new' })).pendingRequests, undefined)
+}
+
+// The turn ends: the reply message closes the exchange; later requests go to the user.
+{
+  const before = delivered.length
+  emit('session/event', { id: 'session-new' }, { type: 'assistant/message', data: { turn: 1, step: 3, message: { content: [{ type: 'text', text: 'all set' }] } } })
+  emit('session/event', { id: 'session-new' }, { type: 'turn/end', data: { turn: 1, reason: { kind: 'completed' } } })
+  await tick()
+  const reply = delivered.slice(before).find(item => item.to === 'session-a')
+  assert.match(reply.m.content[0].text, /Status: completed\n\nResponse:\nall set/)
+  assert.equal((await call('session_read', { session_id: 'session-new' })).yourMessages, undefined)
+  assert.equal(await waterfall('approval/request', { agent: N, toolName: 'bash' }, async () => 'human-said'), 'human-said')
+}
+
+// A sender blocked in session_send gets the request in its result, answers, and keeps waiting.
+{
+  const realState = services.sessionController.state
+  const waiting = call('session_send', { session_id: 'session-new', text: 'do the thing', wait_seconds: 30 }, D)
+  await tick()
+  const toD = delivered.filter(item => item.to === 'session-d').length
+  emit('agent/inbox/claimed', { agent: N, message: lastTo('session-new').m, turn: 2 })
+  const held = waterfall('approval/request', { agent: N, toolName: 'write_file' }, async () => 'human-said')
+  const early = await waiting
+  assert.equal(early.status, 'needs-input', JSON.stringify(early))
+  assert.equal(early.pendingRequests[0].tool, 'write_file')
+  assert.equal(delivered.filter(item => item.to === 'session-d').length, toD, 'no duplicate notice to a waiting sender')
+  const resumed = call('session_send', { session_id: 'session-new', request_id: early.pendingRequests[0].requestId, decision: 'deny', wait_seconds: 30 }, D)
+  await tick()
+  assert.equal(await held, 'rejected')
+  emit('session/event', { id: 'session-new' }, { type: 'assistant/message', data: { turn: 2, step: 2, message: { content: [{ type: 'text', text: 'skipped the write' }] } } })
+  emit('session/event', { id: 'session-new' }, { type: 'turn/end', data: { turn: 2, reason: { kind: 'completed' } } })
+  const final = await resumed
+  assert.equal(final.answered.outcome, 'rejected')
+  assert.equal(final.status, 'completed')
+  assert.equal(final.response, 'skipped the write')
+  assert.equal(delivered.filter(item => item.to === 'session-d').length, toD)
+  services.sessionController.state = realState
+}
+
+// A wait that runs out: the result arrives later as a message, steered into a running sender.
+{
+  const M2 = agents['session-w'] = fakeAgent('session-w', '/w/two')
+  const timedOut = await call('session_send', { session_id: 'session-w', text: 'slow job', wait_seconds: 1 })
+  assert.equal(timedOut.status, 'queued')
+  A.status = 'running'
+  playTurn(M2, 1, { text: 'slow result' })
+  await tick()
+  const late = lastTo('session-a')
+  assert.equal(late.mode, 'steer')
+  assert.match(late.m.content[0].text, /slow result/)
+  A.status = undefined
+}
+
+// Dropped messages and one-way messages.
+{
+  const X = agents['session-x'] = fakeAgent('session-x', '/w/two')
+  await call('session_send', { session_id: 'session-x', text: 'never runs' })
+  emit('agent/inbox/discarded', { agent: X, message: lastTo('session-x').m })
+  await tick()
+  assert.match(lastTo('session-a').m.content[0].text, /Status: cancelled[\s\S]*removed from the session's queue/)
+  const Y = agents['session-y'] = fakeAgent('session-y', '/w/two')
+  await call('session_send', { session_id: 'session-y', text: 'stopped' })
+  emit('agent/status', { agent: Y, status: 'idle' })
+  await tick()
+  assert.match(lastTo('session-a').m.content[0].text, /went idle without running the message/)
+  const Z = agents['session-z'] = fakeAgent('session-z', '/w/two')
+  const oneWay = await call('session_send', { session_id: 'session-z', text: 'FYI', notify: false })
+  assert.equal(oneWay.status, 'delivered')
+  assert.match(lastTo('session-z').m.content[0].text, /No reply is expected/)
+  const before = delivered.length
+  playTurn(Z, 1)
+  assert.equal(await waterfall('approval/request', { agent: Z, toolName: 'bash' }, async () => 'human-said'), 'human-said')
+  await tick()
+  assert.equal(delivered.length, before, 'nothing reported for a one-way message')
+}
+
 const ptc = await call('session_create', { path: dir, preset: 'ptc' })
 assert.equal(ptc.agentPreset, 'ptc')
 
@@ -244,10 +380,7 @@ assert.deepEqual(runs, [['session-b', '/compact']])
 services.commands.execute = async () => ({ commandId: 'c2', result: { kind: 'error', text: 'Compaction is unavailable because this process has an active compaction, or the agent is not idle.' } })
 assert.equal((await call('session_command', { session_id: 'session-b', command: 'compact' })).status, 'busy')
 delete services.commands
-assert.equal((await call('session_command', { session_id: 'session-b', command: 'goal', action: 'set', objective: 'ship it' })).goal.objective, 'ship it')
-assert.equal((await call('session_command', { session_id: 'session-b', command: 'goal', action: 'set', objective: 'again' })).status, 'refused')
-assert.equal((await call('session_command', { session_id: 'session-b', command: 'goal', action: 'pause' })).status, 'refused')
-assert.equal((await call('session_command', { session_id: 'session-b', command: 'goal', action: 'clear' })).status, 'success')
+await assert.rejects(call('session_command', { session_id: 'session-b', command: 'goal' }), /Supported: compact, model/)
 await assert.rejects(call('session_command', { session_id: 'session-a', command: 'compact' }), /own session/)
 
 // session_delete against a fake DSH home: <home>/sessions/<project>/session-<id>/
