@@ -6,6 +6,7 @@ import { join } from 'node:path'
 import { apply } from '../index.js'
 import { DEFAULTS, readConfig } from '../lib/util.js'
 import { resolveTarget } from '../lib/sessions.js'
+import { Exchanges } from '../lib/exchange.js'
 
 const delivered = []
 function fakeAgent(id, cwd, extra = {}) {
@@ -44,6 +45,7 @@ const services = {
       ...(agents['session-share'] ? [{ sessionId: 'session-share', updatedAt: 0, running: false, blank: false, cwd: '/w/two' }] : []),
       ...(agents['session-fix-1'] ? [{ sessionId: 'session-fix-1', updatedAt: 0, running: false, blank: false, cwd: '/w/two' }] : []),
       ...(agents['session-fix-2'] ? [{ sessionId: 'session-fix-2', updatedAt: 0, running: false, blank: false, cwd: '/w/two' }] : []),
+      ...(agents['session-e'] ? [{ sessionId: 'session-e', updatedAt: 0, running: false, blank: false, cwd: '/w/two' }] : []),
       ...(agents['session-fix-3'] ? [{ sessionId: 'session-fix-3', updatedAt: 0, running: false, blank: false, cwd: '/w/two' }] : []),
     ] }),
     resolveAgent: async id => (agents[id] ? { agent: agents[id] } : { error: { message: 'not found' } }),
@@ -159,11 +161,10 @@ await assert.rejects(call('session_send', { session_id: 'session-b', decision: '
   const message = lastTo('session-b').m
   assert.equal(message.source.kind, 'agent-message')
   assert.match(message.content[0].text, /^\[Message from session "Alpha" \(session-a\) via dsh-session-handoff · hop 1 · sent \d{4}-\d\d-\d\d \d\d:\d\d:\d\dZ\]/)
-  // The footer says how to answer and why answering twice is wrong, and still allows new words.
-  assert.match(message.content[0].text, /Answer it in your own conversation/)
-  assert.match(message.content[0].text, /would report it twice/)
-  assert.match(message.content[0].text, /To say something else, or to ask the peer for a decision/)
-  assert.doesNotMatch(message.content[0].text, /do not call session_send to reply/)
+  // The footer puts the sender where the user stands, and says once what differs.
+  // A has full file access, so its target's ask_user_question asks A.
+  assert.match(message.content[0].text, /\[Answer as you would answer the user: your final response goes back to session "Alpha", and ask_user_question asks it\. It is another agent, not the user, so it cannot approve risky actions for the user\.\]$/)
+  assert.doesNotMatch(message.content[0].text, /session_send/, 'no tool instructions for the receiver')
   // Events of another turn, and of another session, are ignored.
   emit('session/event', { id: 'session-b' }, { type: 'assistant/message', data: { turn: 7, message: { content: [{ type: 'text', text: 'unrelated' }] } } })
   emit('agent/inbox/claimed', { agent: B, message, turn: 1 })
@@ -205,7 +206,7 @@ D.events.push(
   const queued = await call('session_send', { session_id: 'session-a', text: 'reply' }, D)
   assert.equal(queued.hop, 2)
   assert.equal(queued.status, 'queued')
-  assert.match(queued.note, /arrive as a message/)
+  assert.match(queued.note, /arrives as a message from that session/)
   playTurn(A, 4, { text: 'partial', end: { kind: 'error', error: { message: 'rate limited by provider', code: 'RATE_LIMIT' } } })
   await tick()
   const notice = lastTo('session-d')
@@ -224,13 +225,13 @@ D.events.push(
   // turn there could act on it; the next message from the same sender says so.
   await tick(1100)
   await call('session_send', { session_id: 'session-a', text: 'second try' }, D)
-  assert.match(lastTo('session-a').m.content[0].text, /\[An earlier message you received from this session ended in a failed turn with no reply/)
+  assert.match(lastTo('session-a').m.content[0].text, /\[An earlier message from session [^\n]* ended without a reply\. Drop it and act on this one\.\]/)
   playTurn(A, 5, { text: 'recovered' })
   await tick()
   await tick(1100)
   // A completed answer clears the reminder.
   await call('session_send', { session_id: 'session-a', text: 'third' }, D)
-  assert.doesNotMatch(lastTo('session-a').m.content[0].text, /failed turn with no reply/)
+  assert.doesNotMatch(lastTo('session-a').m.content[0].text, /ended without a reply/)
 }
 
 const dir = join(mkdtempSync(join(tmpdir(), 'dsh-sh-')), 'new', 'project')
@@ -669,9 +670,12 @@ assert.ok(homedir())
   assert.match(frame, /Question \(dest_root\): Where do the four directories go\?/)
   assert.match(frame, /Options: "keep RL-HF" — nothing moves, zero risk, "move to SFT" — about 15 minutes/)
   assert.match(frame, /Select one or more labels\./)
-  assert.match(frame, /Select one or more labels\.\n\nAnswer with session_send: .* and answers \(one item per question id; selected takes one or more labels\)/)
-  assert.match(frame, /do not ask the same question in your own session/)
-  assert.match(frame, /Unanswered by \d{4}-\d\d-\d\d \d\d:\d\d:\d\dZ \(900s\)/)
+  assert.match(frame, /Select one or more labels\.\n\nIt waits for your answer\. Answer with session_send: .* and answers \(one item per question id; selected takes one or more labels\)/)
+  assert.match(frame, /To let the user decide, answer with decision "human" instead of asking the user yourself\./)
+  // No deadline, as with a question to the user.
+  assert.match(frame, /It waits for your answer\. Answer with session_send/)
+  assert.doesNotMatch(frame, /goes to the user|until \d/)
+  assert.doesNotMatch(frame, /Allow only/, 'the approval line is for approvals only')
   const [view] = (await call('session_read', { session_id: 'session-fix-1' })).pendingRequests
   assert.deepEqual(view.questions[0].optionNotes, { 'keep RL-HF': 'nothing moves, zero risk', 'move to SFT': 'about 15 minutes' })
   assert.deepEqual(view.questions[0].options, ['keep RL-HF', 'move to SFT'])
@@ -701,7 +705,7 @@ assert.ok(homedir())
   const early = await call('session_send', { session_id: 'session-fix-1', request_id: waitingView.requestId, text: 'still here' })
   assert.equal(early.lateAnswer, true)
   assert.equal(early.status, 'waiting-on-user')
-  assert.match(early.note, /still unanswered/)
+  assert.match(early.note, /has not answered yet/)
   assert.match(early.note, /do not send your own decision as a message/)
   void unanswered
 
@@ -736,7 +740,7 @@ assert.ok(homedir())
   assert.match(bigFrame, /more characters cut/)
   assert.ok(bigFrame.length <= 8100, `frame stays near the send limit (${bigFrame.length})`)
   assert.match(bigFrame, /Answer with session_send: session_id="session-fix-1"/)
-  assert.match(bigFrame, /This request comes from a peer session/)
+  assert.match(bigFrame, /instead of asking the user yourself\.$/)
   const bigView = (await call('session_read', { session_id: 'session-fix-1' })).pendingRequests.find(item => item.questions[0].id === 'big')
   assert.equal(bigView.questions[0].question.length < 3200, true)
   assert.match(bigView.questions[0].question, /characters cut/)
@@ -754,7 +758,7 @@ assert.ok(homedir())
   await tick()
   const reply = delivered.slice(before).find(item => item.to === 'session-a')
   assert.match(reply.m.content[0].text, /Status: completed/)
-  assert.match(reply.m.content[0].text, /was cut at 8000 characters/)
+  assert.match(reply.m.content[0].text, /\[Cut at 8000 characters; session_read with a larger max_chars shows more\.\]/)
   const reread = await call('session_read', { session_id: 'session-fix-2' })
   assert.equal(reread.messages[1].text, 'hi there', 'the shared mock transcript is unchanged for other sessions')
   // A cut read says how to read the rest, and max_chars lifts the cap.
@@ -802,9 +806,10 @@ assert.ok(homedir())
   assert.equal(waited.status, 'needs-input')
   const [req] = waited.pendingRequests
   assert.equal(req.answerWith, 'decision "allow" or "deny"')
-  assert.match(req.answerBy, /^\d{4}-\d\d-\d\d \d\d:\d\d:\d\dZ$/)
-  assert.match(waited.note, /what its answerWith says, before its answerBy/)
-  assert.match(waited.note, /do not ask the same question in your own session/)
+  assert.equal(req.answerBy, undefined, 'no deadline by default')
+  assert.equal(req.expiresInSeconds, undefined)
+  assert.match(waited.note, /^It waits for your answer\. Answer each with session_send: session_id, its request_id, and what its answerWith says\./)
+  assert.match(waited.note, /instead of asking the user yourself/)
 
   // The user allows it after the sender passed it on: a late deny learns that.
   await call('session_send', { session_id: 'session-fix-3', request_id: req.requestId, decision: 'human' })
@@ -843,7 +848,7 @@ assert.ok(homedir())
   assert.equal(note.includes('\n'), false, 'an option note is one line')
   assert.ok(note.endsWith('…') && note.length <= 160, note)
   assert.equal(questionView.answerWith, 'text (an option label or free text)')
-  assert.match(lastTo('session-a').m.content[0].text, /\nOptions: "all", "none" — keep them keep them [^\n]*…\n\nAnswer with session_send/)
+  assert.match(lastTo('session-a').m.content[0].text, /\nOptions: "all", "none" — keep them keep them [^\n]*…\n\nIt waits for your answer\. Answer with session_send/)
   await call('session_send', { session_id: 'session-fix-3', request_id: questionView.requestId, decision: 'human' })
   assert.deepEqual(await dismissed, { cancelled: true })
   await tick()
@@ -879,6 +884,60 @@ assert.ok(homedir())
   } finally {
     services.sessionController.events = realEvents
   }
+}
+
+// The frame promises "ask_user_question asks it" only when the sender may
+// answer: full file access, or accept_requests. Otherwise questions reach the user.
+{
+  const E = agents['session-e'] = fakeAgent('session-e', '/w/two')
+  await call('session_send', { session_id: 'session-fix-2', text: 'status?' }, E)
+  const plain = lastTo('session-fix-2').m.content[0].text
+  assert.match(plain, /\[Answer as you would answer the user: your final response goes back to session session-e\. It is another agent/)
+  assert.doesNotMatch(plain, /ask_user_question/)
+  await tick(1100)
+  await call('session_send', { session_id: 'session-fix-2', text: 'status again?', accept_requests: true }, E)
+  assert.match(lastTo('session-fix-2').m.content[0].text, /goes back to session session-e, and ask_user_question asks it\./)
+  emit('session/event', { id: 'session-fix-2' }, { type: 'turn/end', data: { turn: 99, reason: { kind: 'completed' } } })
+}
+
+// answerTimeoutSeconds > 0 is the opt-in deadline: the request names it, and
+// an unanswered request then goes to the user, whose answer a late sender learns.
+{
+  const hooks2 = {}
+  const posted = []
+  const sender = { status: 'idle', session: {}, followup: m => posted.push(m), steer: m => posted.push(m) }
+  const ctx2 = {
+    on: (name, fn, prepend) => { (hooks2[name] ??= [])[prepend ? 'unshift' : 'push'](fn) },
+    effect: fn => { fn() },
+    get: name => (name === 'sessionController' ? { resolveAgent: async () => ({ agent: sender }) } : name === 'sessions' ? { flush: async () => true } : undefined),
+  }
+  const timed = new Exchanges(ctx2, readConfig({ answerTimeoutSeconds: 1 }))
+  timed.install()
+  timed.open({ messageId: 'm-timed', callerId: 'caller-t', targetId: 'target-t', targetTitle: 'Timed', text: 'go', hop: 1, notify: true, acceptRequests: true })
+  hooks2['agent/inbox/claimed'][0]({ message: { id: 'm-timed' }, turn: 1 })
+  const approval = hooks2['approval/request'][0]({ agent: { id: 'target-t' }, toolName: 'bash' }, async () => 'rejected')
+  await tick()
+  const approvalText = posted.at(-1).content[0].text
+  assert.match(approvalText, /^\[Request from session "Timed" \(target-t\)/)
+  assert.match(approvalText, /It waits for your answer until \d{4}-\d\d-\d\d \d\d:\d\d:\d\dZ, then goes to the user\./)
+  assert.match(approvalText, /\nAllow only what your task needs\.$/)
+  const [approvalView] = timed.pendingFor('target-t', 'caller-t')
+  assert.equal(approvalView.expiresInSeconds, 1)
+  timed.answer({ id: 'caller-t' }, { session_id: 'target-t', request_id: approvalView.requestId, decision: 'allow' })
+  assert.equal(await approval, 'allowed-once', 'answered in time, the sender decides')
+
+  let reachedUser = false
+  const asked = hooks2['user-questions/request'][0]({ agent: { id: 'target-t' }, questions: [{ id: 'q', question: 'ok?' }] },
+    async () => { reachedUser = true; return { answers: [{ id: 'q', selected: [], custom: 'yes' }] } })
+  await tick()
+  const [questionView] = timed.pendingFor('target-t', 'caller-t')
+  assert.equal(reachedUser, false)
+  await tick(1200)
+  assert.equal(reachedUser, true, 'past the opt-in deadline the user answers')
+  assert.deepEqual(await asked, { answers: [{ id: 'q', selected: [], custom: 'yes' }] })
+  const { late } = timed.answer({ id: 'caller-t' }, { session_id: 'target-t', request_id: questionView.requestId, text: 'no' })
+  assert.equal(late.status, 'stale')
+  assert.match(late.note, /the answer window closed\), who answered: q: yes\nThat is the decision; yours was not applied\./)
 }
 
 // Plugin unload ends a waiting send instead of leaving it dangling.

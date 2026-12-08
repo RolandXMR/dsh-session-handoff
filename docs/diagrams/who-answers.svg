@@ -65,7 +65,7 @@
 
   <!-- footnotes -->
   <line x1="36" y1="540" x2="904" y2="540" stroke="#e2e8f0" stroke-width="1"/>
-  <text x="36" y="562" font-family="sans-serif" font-size="11" fill="#475569">Unanswered for answerTimeoutSeconds (900 s), or passed on with decision "human": the prompt continues to the user.</text>
+  <text x="36" y="562" font-family="sans-serif" font-size="11" fill="#475569">No time limit, as with the user. Passed on with decision "human" (or after answerTimeoutSeconds, if set): it goes to the user.</text>
   <text x="36" y="582" font-family="sans-serif" font-size="11" fill="#475569">A plan review always goes to the user. While the sender waits in session_send the prompt arrives in its result as status "needs-input".</text>
   <text x="36" y="602" font-family="sans-serif" font-size="11" fill="#475569">A turn no tracked message runs is left to DSH, so a prompt there reaches the user exactly as it would without this plugin.</text>
 </svg>

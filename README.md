@@ -87,7 +87,7 @@ Each message is capped at `maxMessageChars` (8000); over that, shorten it or poi
 
 ## Answering a target's requests
 
-While the turn your message started runs, the target's tool approvals and questions (including `ask_user_question` and computer-use "Allow … ?" prompts) are held for you instead of going straight to the user.
+For the turn your message started, the sender stands where the user stands. The target answers in its conversation and its final response comes back to you; its tool approvals and questions (including `ask_user_question` and computer-use "Allow … ?" prompts) come to you instead of the user. Like a question to the user, a held request has no time limit: it waits until you answer, pass it on with `"human"`, or the user stops that turn. The target's footer says so in one line — answer as you would answer the user; it is another agent, so it cannot approve risky actions for the user.
 
 You answer only within the authority you already have: your own session must already run with full file access (`danger-full-access`), or the message must have been sent with `accept_requests: true`. Otherwise the prompt goes to the user, exactly as it would without this plugin. Nothing widens along a chain of sessions, which is also how DSH delegates to a subagent: a child never gains approval rights its parent lacks.
 
@@ -99,7 +99,7 @@ You answer only within the authority you already have: your own session must alr
 | one question | `session_send { session_id, request_id, text: "<option label or free text>" }` (a multi-select question takes `answers` instead, with several labels in `selected`) |
 | several questions | `session_send { session_id, request_id, answers: [{ id, selected: [...] }, ...] }` |
 
-`allow` is for this call or this session only: `always allow` is never offered to an agent, and a plan review never goes to one. Add `wait_seconds` to keep waiting for the final result after answering. Unanswered for `answerTimeoutSeconds` (900), or passed on with `"human"`, the prompt continues to the user. Each pending request carries `answerWith` (the form its answer takes) and `answerBy` (the UTC deadline). A `request_id` answer after that is not applied: it returns `lateAnswer: true` and a `status` — `stale` with the user's answer, `waiting-on-user` while the user decides, or `gone` when the user dismissed the prompt or nobody could answer it — instead of being told only that the request is gone. You cannot answer a request that belongs to another sender's task; the plugin refuses it.
+`allow` is for this call or this session only: `always allow` is never offered to an agent, and a plan review never goes to one. Add `wait_seconds` to keep waiting for the final result after answering. Each pending request carries `answerWith`, the form its answer takes. Passed on with `"human"`, the prompt continues to the user; so does a request when its sender is deleted or the plugin unloads. Set `answerTimeoutSeconds` above 0 to add a deadline (DSH's own `ask_user_question` has a similar opt-in `mode: timed`): requests then carry `answerBy`, and go to the user when it passes. A `request_id` answer to a request that went to the user is not applied: it returns `lateAnswer: true` and a `status` — `stale` with the user's answer, `waiting-on-user` while the user decides, or `gone` when the user dismissed the prompt or nobody could answer it — instead of being told only that the request is gone. You cannot answer a request that belongs to another sender's task; the plugin refuses it.
 
 > **An agent is not the user.** A prompt arriving from a peer does not make a risky action routine. Allow a tool when it is the work that was asked for and nothing outside it; pass anything destructive, out of scope, or unclear to the user with `decision: "human"`. macOS Accessibility and Screen Recording are system settings no agent can grant.
 
@@ -184,7 +184,7 @@ These are the keys the bundle ships, in `cordis.patch.yml`; override them in the
     maxWaitSeconds: 300
     maxReplyChars: 8000
     forwardRequests: true      # 0.4 name: allowAgentAnswers
-    answerTimeoutSeconds: 900
+    answerTimeoutSeconds: 0    # 0: no limit, like a question to the user
     allowSessionDelete: true
     trashDeletedSessions: true
 ```
@@ -203,7 +203,7 @@ Two more keys are read with defaults and can be added the same way: `maxMessageC
 | Retries of the same tool call | deduplicated |
 | Directory roots for `session_create` | `~` |
 | Create a missing directory | only with `create_directory: true` |
-| Approval prompts and questions during a turn your message started | come to a sender that has full file access or asked with `accept_requests` (`forwardRequests`); the user otherwise, and after `answerTimeoutSeconds` 900 |
+| Approval prompts and questions during a turn your message started | come to a sender that has full file access or asked with `accept_requests` (`forwardRequests`); the user otherwise; no time limit unless `answerTimeoutSeconds` is above 0 |
 | Persistent grants ("Always allow") and plan reviews by an agent | never |
 | A prompt in a turn carrying more than one sender's message | the user decides; no sender is guessed |
 | Answering a request of another sender's task | refused |

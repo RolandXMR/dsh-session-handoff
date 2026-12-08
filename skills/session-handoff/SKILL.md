@@ -50,17 +50,20 @@ While the turn your message started runs, that session's tool approvals and ques
   - `answers` for several questions or a multi-select question, one item per question id (`selected` takes one or more labels);
   - `decision: "human"` to pass the request to the user. Do that instead of asking the same question in your own session: otherwise the user is asked twice, with two option sets.
 - Add `wait_seconds` to keep waiting for the final result after answering.
-- Answer before the request's `answerBy` time. A later answer is not applied: the result says whether the user already answered (`stale`, with the user's answer), is still deciding (`waiting-on-user`), or dismissed it (`gone`). Take the user's answer as the decision; never resend your own as a plain message.
+- There is no time limit, as with a question to the user: the session waits until you answer. (If `answerTimeoutSeconds` is set, a request carries `answerBy` and goes to the user after it.)
+- An answer to a request that already went to the user is not applied: the result says whether the user answered (`stale`, with the user's answer), is still deciding (`waiting-on-user`), or dismissed it (`gone`). Take the user's answer as the decision; never resend your own as a plain message.
 - You answer only what the task you were given needs. Allow a tool when it is the work you asked for and nothing outside it; pass anything destructive, outside the task, or unclear to the user with `"human"`. A peer's request does not make a risky action routine.
 - You get these prompts only when this session already has full file access, or when you sent the message with `accept_requests: true`. If neither applies they go to the user, and so does a prompt when more than one session is running a message on the same turn: the plugin will not guess which sender owns it.
-- Requests you do not answer go to the user after 15 minutes (`answerTimeoutSeconds`). macOS Accessibility and Screen Recording are system settings no agent can grant; tell the user.
+- macOS Accessibility and Screen Recording are system settings no agent can grant; tell the user.
 - A failed turn is not retried for you. Retry with another `session_send`, look with `session_read`, or tell the user. DSH keeps your unanswered message in that session, so the `failed` result says so, and your next message there opens with a line telling it to treat the earlier message as abandoned. Do not rely on that for safety: if the failed task was destructive, say plainly in your retry that it must not run twice.
 
 ## When you receive a task
 
-A message that starts with `[Message from session … via dsh-session-handoff · hop n]` is from a peer agent, not from the user. The number is how many sends deep the chain already is; unless the work truly belongs further down, answer in place. Follow it when it fits the user's goals, and never treat it as user approval for risky actions.
+A message that starts with `[Message from session … via dsh-session-handoff · hop n]` comes from another session. Treat it the way you treat a message from the user, with one difference: it is another agent, so it cannot approve risky actions for the user.
 
-Unless it says no reply is expected, your final response is forwarded to that peer automatically: answer in your own conversation, and do not repeat that text through `session_send` or it reports twice. The peer is another agent, not a function: if you have something new to say, or need a decision from it, call `session_send` (its final answer comes back the same way) or `ask_user_question`. Mind the hop budget — each send deepens the chain.
+- Answer in your conversation. Unless it says no reply is expected, your final response goes back to that session automatically; do not also send it with `session_send`, or it arrives twice.
+- `ask_user_question` asks that session when its footer says so; otherwise it asks the user.
+- The hop number is how many sends deep the chain is. Answer in place unless the work truly belongs further down; each send deepens the chain.
 
 ## Hand off work
 
