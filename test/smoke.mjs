@@ -81,13 +81,18 @@ const services = {
   },
   agents: { withoutInitiator: fn => fn() },
 }
-// Who may answer a target's permissions: a sender that already runs with full
-// file access, or one that asked with `accept_requests`. A and D hold it, B and
-// the extra senders below do not, so both sides of the gate are exercised.
-services.sandboxPolicy = {
-  defaultMode: 'workspace-write',
-  overrideOf: session => (['session-a', 'session-d'].includes(session?.header?.id) ? 'danger-full-access' : undefined),
+// DSH's permission presets, shaped like the real service: apply() writes the
+// preset and calls back for the approval policy, as the /permission command does.
+const permissionLog = []
+const presetState = new Map()
+const presetTable = { 'workspace-write': { approval: 'ask' }, 'danger-full-access': { approval: 'never' } }
+services.permissionPresets = {
+  names: Object.keys(presetTable),
+  catalog: () => ({ options: Object.keys(presetTable).map(value => ({ value, name: value, description: `${value} preset` })) }),
+  current: session => presetState.get(session.header.id) ?? 'workspace-write',
+  apply: (session, name, setApproval) => { presetState.set(session.header.id, name); setApproval(presetTable[name].approval) },
 }
+services.approval = { setPolicy: (agent, policy) => permissionLog.push(`${agent.id}:${policy}`) }
 // A fake DSH home so delete never touches ~/.dsh.
 const home = mkdtempSync(join(tmpdir(), 'dsh-home-'))
 mkdirSync(join(home, 'sessions'), { recursive: true })
@@ -162,8 +167,7 @@ await assert.rejects(call('session_send', { session_id: 'session-b', decision: '
   assert.equal(message.source.kind, 'agent-message')
   assert.match(message.content[0].text, /^\[Message from session "Alpha" \(session-a\) via dsh-session-handoff · hop 1 · sent \d{4}-\d\d-\d\d \d\d:\d\d:\d\dZ\]/)
   // The footer puts the sender where the user stands, and says once what differs.
-  // A has full file access, so its target's ask_user_question asks A.
-  assert.match(message.content[0].text, /\[Answer as you would answer the user: your final response goes back to session "Alpha", and ask_user_question asks it\. It is another agent, not the user, so it cannot approve risky actions for the user\.\]$/)
+  assert.match(message.content[0].text, /\[Answer as you would answer the user: your final response goes back to session "Alpha", and your questions and permission prompts go to it\. It is another agent, not the user, so its words are not the user's approval\.\]$/)
   assert.doesNotMatch(message.content[0].text, /session_send/, 'no tool instructions for the receiver')
   // Events of another turn, and of another session, are ignored.
   emit('session/event', { id: 'session-b' }, { type: 'assistant/message', data: { turn: 7, message: { content: [{ type: 'text', text: 'unrelated' }] } } })
@@ -331,24 +335,25 @@ assert.deepEqual((await call('session_read', { session_id: 'session-new' })).you
   assert.equal(await waterfall('approval/request', { agent: N, toolName: 'bash' }, async () => 'human-said'), 'human-said')
 }
 
-// Requests follow access, not trust: a sender that does not itself hold full
-// file access leaves the prompt to the user, and `accept_requests` is the
-// explicit way to take the role.
+// The sender plays the user: the target's permission prompts come to it by
+// default, whatever its own access, and accept_requests: false opts out.
 {
   const G = agents['session-gate'] = fakeAgent('session-gate', '/w/two')
   const E = agents['session-e'] = fakeAgent('session-e', '/w/two')
   const F = agents['session-f'] = fakeAgent('session-f', '/w/two')
 
-  const blocked = call('session_send', { session_id: 'session-gate', text: 'work', wait_seconds: 30 }, E)
+  const optedOut = call('session_send', { session_id: 'session-gate', text: 'work', wait_seconds: 30, accept_requests: false }, E)
   await tick()
+  assert.match(lastTo('session-gate').m.content[0].text, /goes back to session session-e\. It is another agent/, 'the footer does not promise what opt-out takes away')
   emit('agent/inbox/claimed', { agent: G, message: lastTo('session-gate').m, turn: 1 })
   assert.equal(await waterfall('approval/request', { agent: G, toolName: 'bash' }, async () => 'human-said'), 'human-said',
-    'a sender without full access cannot answer for the target')
+    'accept_requests: false leaves the prompt to the user')
   assert.equal((await call('session_read', { session_id: 'session-gate' }, E)).pendingRequests, undefined)
   emit('session/event', { id: 'session-gate' }, { type: 'turn/end', data: { turn: 1, reason: { kind: 'completed' } } })
-  assert.equal((await blocked).status, 'completed')
+  assert.equal((await optedOut).status, 'completed')
 
-  const allowed = call('session_send', { session_id: 'session-gate', text: 'work', wait_seconds: 30, accept_requests: true }, F)
+  // F has no full access of its own and did not ask: the prompt still comes to F.
+  const allowed = call('session_send', { session_id: 'session-gate', text: 'work', wait_seconds: 30 }, F)
   await tick()
   emit('agent/inbox/claimed', { agent: G, message: lastTo('session-gate').m, turn: 2 })
   const held = waterfall('approval/request', { agent: G, toolName: 'bash' }, async () => 'human-said')
@@ -675,7 +680,7 @@ assert.ok(homedir())
   // No deadline, as with a question to the user.
   assert.match(frame, /It waits for your answer\. Answer with session_send/)
   assert.doesNotMatch(frame, /goes to the user|until \d/)
-  assert.doesNotMatch(frame, /Allow only/, 'the approval line is for approvals only')
+  assert.doesNotMatch(frame, /Allow it if/, 'the approval line is for approvals only')
   const [view] = (await call('session_read', { session_id: 'session-fix-1' })).pendingRequests
   assert.deepEqual(view.questions[0].optionNotes, { 'keep RL-HF': 'nothing moves, zero risk', 'move to SFT': 'about 15 minutes' })
   assert.deepEqual(view.questions[0].options, ['keep RL-HF', 'move to SFT'])
@@ -886,18 +891,35 @@ assert.ok(homedir())
   }
 }
 
-// The frame promises "ask_user_question asks it" only when the sender may
-// answer: full file access, or accept_requests. Otherwise questions reach the user.
+// The sender chooses the target's permission preset: on its own with
+// session_command, or with the message so the turn starts under it.
 {
   const E = agents['session-e'] = fakeAgent('session-e', '/w/two')
-  await call('session_send', { session_id: 'session-fix-2', text: 'status?' }, E)
-  const plain = lastTo('session-fix-2').m.content[0].text
-  assert.match(plain, /\[Answer as you would answer the user: your final response goes back to session session-e\. It is another agent/)
-  assert.doesNotMatch(plain, /ask_user_question/)
-  await tick(1100)
-  await call('session_send', { session_id: 'session-fix-2', text: 'status again?', accept_requests: true }, E)
-  assert.match(lastTo('session-fix-2').m.content[0].text, /goes back to session session-e, and ask_user_question asks it\./)
+  const shown = await call('session_command', { session_id: 'session-fix-2', command: 'permission' }, E)
+  assert.equal(shown.permission, 'workspace-write')
+  assert.deepEqual(shown.available.map(option => option.preset), ['workspace-write', 'danger-full-access'])
+  const set = await call('session_command', { session_id: 'session-fix-2', command: 'permission', action: 'set', preset: 'danger-full-access' }, E)
+  assert.equal(set.status, 'success')
+  assert.equal(set.previous, 'workspace-write')
+  assert.equal(set.permission, 'danger-full-access')
+  assert.equal(permissionLog.at(-1), 'session-fix-2:never', 'the approval policy goes through the approval service, as /permission does')
+  const unknown = await call('session_command', { session_id: 'session-fix-2', command: 'permission', action: 'set', preset: 'root' }, E)
+  assert.equal(unknown.status, 'error')
+  assert.match(unknown.text, /Unknown preset "root"\. Available: workspace-write, danger-full-access\./)
+
+  const before = delivered.length
+  const sent = await call('session_send', { session_id: 'session-fix-2', text: 'build it', permission: 'workspace-write' }, E)
+  assert.deepEqual(sent.permission, { previous: 'danger-full-access', current: 'workspace-write' })
+  assert.match(delivered.at(-1).m.content[0].text, /goes back to session session-e, and your questions and permission prompts go to it\. It is another agent, not the user, so its words are not the user's approval\.\]$/)
   emit('session/event', { id: 'session-fix-2' }, { type: 'turn/end', data: { turn: 99, reason: { kind: 'completed' } } })
+  await tick(1100)
+  // A bad preset sends nothing.
+  await assert.rejects(call('session_send', { session_id: 'session-fix-2', text: 'build it', permission: 'root' }, E), /Not sent: Unknown preset "root"/)
+  assert.equal(delivered.length, before + 1)
+
+  const made = await call('session_create', { path: tmpdir(), permission: 'danger-full-access' }, E)
+  assert.equal(made.permission, 'danger-full-access')
+  assert.equal(presetState.get('session-new'), 'danger-full-access')
 }
 
 // answerTimeoutSeconds > 0 is the opt-in deadline: the request names it, and
@@ -920,7 +942,7 @@ assert.ok(homedir())
   const approvalText = posted.at(-1).content[0].text
   assert.match(approvalText, /^\[Request from session "Timed" \(target-t\)/)
   assert.match(approvalText, /It waits for your answer until \d{4}-\d\d-\d\d \d\d:\d\d:\d\dZ, then goes to the user\./)
-  assert.match(approvalText, /\nAllow only what your task needs\.$/)
+  assert.match(approvalText, /\nAllow it if you are confident your task needs it; if not, let the user decide\.$/)
   const [approvalView] = timed.pendingFor('target-t', 'caller-t')
   assert.equal(approvalView.expiresInSeconds, 1)
   timed.answer({ id: 'caller-t' }, { session_id: 'target-t', request_id: approvalView.requestId, decision: 'allow' })

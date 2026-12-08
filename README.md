@@ -56,7 +56,7 @@ One question decides: **without this result, can my next step still make progres
 | tool | `session_read` | Another session's recent messages without waking it; your unfinished messages and its requests for you |
 | tool | `session_create` | A new session in a (possibly new) workspace, with an optional first message that reports back |
 | tool | `session_send` | Send a task and get its result, failure, or request back; answer a request with `request_id` |
-| tool | `session_command` | `compact`, or `model` (show or switch a session's model) |
+| tool | `session_command` | `compact`, `model` (show or switch a session's model), or `permission` (show or switch its permission preset) |
 | tool | `session_delete` | Delete, archive, or unarchive a session (archived ones included) |
 | skill | `session-handoff` | The handoff workflow, result statuses, and request etiquette, loaded on demand |
 
@@ -70,7 +70,8 @@ One question decides: **without this result, can my next step still make progres
 | `wait_seconds` | Wait up to this long for the result; capped by `maxWaitSeconds` (300). Default `0`: return at once. |
 | `notify` | Default `true`. `false` sends a one-way note that reports nothing back (`status: "delivered"`). |
 | `include_steps` | Also report its intermediate texts and tool calls (the newest 40). |
-| `accept_requests` | Answer that session's approval prompts and questions while it works on this message. Default `false`. |
+| `accept_requests` | That session's approval prompts and questions during the turn this message starts come to you. Default `true`; `false` leaves them to the user. |
+| `permission` | Switch that session's permission preset (for example `workspace-write` or `danger-full-access`) before sending, so the turn runs under it. |
 | `request_id` | Answer that session's pending request instead of sending a message. |
 | `decision` | With `request_id`, for an approval: `allow`, `deny`, or `human` (pass it to the user). |
 | `answers` | With `request_id`, for several questions or a multi-select question: `[{ id, selected: ["label"], custom: "free text" }]`. |
@@ -89,7 +90,7 @@ Each message is capped at `maxMessageChars` (8000); over that, shorten it or poi
 
 For the turn your message started, the sender stands where the user stands. The target answers in its conversation and its final response comes back to you; its tool approvals and questions (including `ask_user_question` and computer-use "Allow … ?" prompts) come to you instead of the user. Like a question to the user, a held request has no time limit: it waits until you answer, pass it on with `"human"`, or the user stops that turn. The target's footer says so in one line — answer as you would answer the user; it is another agent, so it cannot approve risky actions for the user.
 
-You answer only within the authority you already have: your own session must already run with full file access (`danger-full-access`), or the message must have been sent with `accept_requests: true`. Otherwise the prompt goes to the user, exactly as it would without this plugin. Nothing widens along a chain of sessions, which is also how DSH delegates to a subagent: a child never gains approval rights its parent lacks.
+The sender decides, whatever its own access: it allows what it is confident the task needs and passes the rest to the user with `decision: "human"`. Send with `accept_requests: false` to leave a turn's prompts to the user instead. The sender can also set the target's permission preset itself (below), so it chooses how much the target may do without asking.
 
 ![Who answers a target's approval prompt or question](docs/diagrams/who-answers.svg)
 
@@ -140,7 +141,7 @@ Requires DSH 0.2.2-rc.5 and later 0.2.x (`engines.dsh` in `package.json`).
 | Create | `workspaceRegistry.create(path)` then `sessionController.create({ workspaceId })` |
 | Send | `sessionController.resolveAgent`, then `agent.followup` / `agent.steer`, then `sessions.flush` (the same path the official scheduler uses) |
 | Result | Host events: `agent/inbox/claimed` (the message entered turn N), `session/event` (assistant text and tool calls of turn N, then `turn/end` with its reason), `agent/inbox/discarded`, `agent/disposed`, and `agent/status` idle as a safety net |
-| Requests | prepended listeners on the Host waterfalls `approval/request` and `user-questions/request`; a request from a target whose tracked turn runs is held and handed to the sender (in its waiting `session_send` result, or as a peer message), and resolved with its answer; on timeout, `decision: "human"`, a deleted sender, a one-way message, a sender without the authority above, an ambiguous owner, a plan review, or plugin unload it continues down the chain to the user |
+| Requests | prepended listeners on the Host waterfalls `approval/request` and `user-questions/request`; a request from a target whose tracked turn runs is held and handed to the sender (in its waiting `session_send` result, or as a peer message), and resolved with its answer; on timeout, `decision: "human"`, a deleted sender, a one-way message, `accept_requests: false`, an ambiguous owner, a plan review, or plugin unload it continues down the chain to the user |
 | Report back | peer message to the sender: `steer` into its running turn, otherwise `followup`, which wakes it |
 | Compact | the command runtime's `/compact` in the target's scope, else `compaction.compactNow` |
 | Archive / unarchive | `workspaceRegistry.archiveSession(id, { stopActivity })` / `unarchiveSession` |
@@ -165,6 +166,8 @@ Design choices:
 - **Subagents are excluded.** Tools are registered with a `when` condition that admits only top-level sessions.
 
 ### Model switching
+
+`session_command` with `command: "permission"` shows a session's permission preset and the available ones, or with `action: "set"` and `preset` switches it; `session_send` and `session_create` take `permission` to switch before the message runs. A preset bundles a sandbox mode and an approval policy: under `danger-full-access` the target asks nothing, so nothing reaches you or the user. The switch goes through DSH's own permission service, the path of the composer's picker and `/permission`, applies from the target's next tool call, and leaves the user's default for new sessions unchanged.
 
 `session_command` with `command: "model"` shows a session's model (`list_models: true` adds the available models by provider; `model` and `provider` then filter that list) or, with `action: "set"`, switches it: pass `model` (and `provider` when the id exists in several providers) and optionally `reasoning_effort`. `session_create` takes the same `provider`, `model`, and `reasoning_effort` for the new session. The switch records a `model/selection` event, exactly as the composer's model picker does, and takes effect from the session's next step; DSH adds its own model-switch notice to the conversation. Unlike the picker, it does not change the user's default model for new sessions.
 
@@ -203,7 +206,7 @@ Two more keys are read with defaults and can be added the same way: `maxMessageC
 | Retries of the same tool call | deduplicated |
 | Directory roots for `session_create` | `~` |
 | Create a missing directory | only with `create_directory: true` |
-| Approval prompts and questions during a turn your message started | come to a sender that has full file access or asked with `accept_requests` (`forwardRequests`); the user otherwise; no time limit unless `answerTimeoutSeconds` is above 0 |
+| Approval prompts and questions during a turn your message started | come to the sender unless it sent with `accept_requests: false` (`forwardRequests` turns this off); no time limit unless `answerTimeoutSeconds` is above 0 |
 | Persistent grants ("Always allow") and plan reviews by an agent | never |
 | A prompt in a turn carrying more than one sender's message | the user decides; no sender is guessed |
 | Answering a request of another sender's task | refused |
@@ -262,7 +265,7 @@ No CI: the check is the test.
 - **A message is all the target gets.** It has none of your context, and you have none of its history except what `session_read` returns. State the goal, the paths, the facts, and how it knows it is done.
 - **A reply wakes a later turn.** `wait_seconds` is a convenience, not RPC: with the default `0` the answer arrives as a message, so it cannot change the reasoning of the step that sent it. Ask yourself: without this result, can my next step still make progress?
 - **Read `status` first.** `completed`, `failed`, `cancelled`, `needs-input`, `queued`, `running`, and `delivered` are different outcomes; a failed turn is not retried for you, and a cancelled message never ran.
-- **Answer requests within the access you have.** Only a sender with full file access or `accept_requests: true` is offered the target's prompts. Grant what the task needs, and pass the rest to the user with `decision: "human"`.
+- **Decide the target's prompts as the user would.** Allow what you are confident the task needs, and pass the rest to the user with `decision: "human"`. Choose the target's permission preset to match the task.
 - **Spend hops deliberately.** A peer-message chain stops at 3 hops (`maxHops`); buy depth only when the work truly belongs in another session.
 
 The procedure lives in [`skills/session-handoff/SKILL.md`](skills/session-handoff/SKILL.md), which DSH loads on demand; [`docs/DETAIL.md`](docs/DETAIL.md) is the short reference the plugin's detail page links to.
