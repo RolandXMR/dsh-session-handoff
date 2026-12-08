@@ -10,7 +10,7 @@ Six tools act on other top-level sessions. Messaging a session works like a suba
 | Tool | Use it to |
 |---|---|
 | `session_list` | Find sessions and workspaces. Filter by workspace, status, or title; `include_archived` adds archived ones. |
-| `session_read` | Read what another session said, without waking it. Also lists your unfinished messages to it and its requests waiting for you. |
+| `session_read` | Read what another session said, without waking it. Also lists your unfinished messages to it and its requests waiting for you. A cut message says so; `max_chars` (up to 20000) reads more. |
 | `session_create` | Start a new session in a workspace, optionally in a new directory, with a first message. |
 | `session_send` | Send a task and get the result back; answer the session's approval prompts and questions with `accept_requests`. |
 | `session_command` | Compact another idle session, or show or switch its model. |
@@ -44,15 +44,16 @@ Messages about your task start with `[Reply from session …]` (final result) or
 
 While the turn your message started runs, that session's tool approvals and questions (including `ask_user_question`, and computer-use "Allow … ?" prompts) come to you before the user.
 
-- Answer with `session_send`, the same `session_id`, the `request_id`, and:
+- Answer with `session_send`, the same `session_id`, the `request_id`, and what the request's `answerWith` says:
   - `decision: "allow"` or `"deny"` for a tool approval or an approval prompt (allow is for this time or this session only, never "always");
   - `text` for a single question: an option label or free text;
-  - `answers` for several questions, one item per question id;
-  - `decision: "human"` to pass the request to the user.
+  - `answers` for several questions or a multi-select question, one item per question id (`selected` takes one or more labels);
+  - `decision: "human"` to pass the request to the user. Do that instead of asking the same question in your own session: otherwise the user is asked twice, with two option sets.
 - Add `wait_seconds` to keep waiting for the final result after answering.
+- Answer before the request's `answerBy` time. A later answer is not applied: the result says whether the user already answered (`stale`, with the user's answer), is still deciding (`waiting-on-user`), or dismissed it (`gone`). Take the user's answer as the decision; never resend your own as a plain message.
 - You answer only what the task you were given needs. Allow a tool when it is the work you asked for and nothing outside it; pass anything destructive, outside the task, or unclear to the user with `"human"`. A peer's request does not make a risky action routine.
 - You get these prompts only when this session already has full file access, or when you sent the message with `accept_requests: true`. If neither applies they go to the user, and so does a prompt when more than one session is running a message on the same turn: the plugin will not guess which sender owns it.
-- Requests you do not answer go to the user after 10 minutes. macOS Accessibility and Screen Recording are system settings no agent can grant; tell the user.
+- Requests you do not answer go to the user after 15 minutes (`answerTimeoutSeconds`). macOS Accessibility and Screen Recording are system settings no agent can grant; tell the user.
 - A failed turn is not retried for you. Retry with another `session_send`, look with `session_read`, or tell the user. DSH keeps your unanswered message in that session, so the `failed` result says so, and your next message there opens with a line telling it to treat the earlier message as abandoned. Do not rely on that for safety: if the failed task was destructive, say plainly in your retry that it must not run twice.
 
 ## When you receive a task

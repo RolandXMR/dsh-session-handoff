@@ -54,7 +54,7 @@ function tool({ name: toolName, description, params, run }) {
 function createTools(ctx, config, ledger, exchanges) {
   const answers = {
     type: 'array',
-    description: 'With request_id, for several questions: one item per question id.',
+    description: 'With request_id, for several questions or a multi-select question: one item per question id.',
     items: {
       type: 'object',
       additionalProperties: false,
@@ -86,6 +86,7 @@ function createTools(ctx, config, ledger, exchanges) {
       params: {
         session_id: { type: 'string', required: true, description: 'Id from session_list.' },
         max_messages: { type: 'integer', description: 'Default 10.' },
+        max_chars: { type: 'integer', description: 'Characters kept per message and per tool call. Default 2000 per message (maxReadChars) and 300 per tool call; up to 20000. A cut entry says so and can be re-read with a larger value.' },
         before_seq: { type: 'integer', description: 'nextBeforeSeq from the previous page.' },
         include_tools: { type: 'boolean', description: 'Also list tool calls as one-line summaries. Default false.' },
       },

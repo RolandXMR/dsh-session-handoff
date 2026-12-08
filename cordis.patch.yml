@@ -16,7 +16,7 @@
         maxWaitSeconds: 300
         maxReplyChars: 8000
         forwardRequests: true
-        answerTimeoutSeconds: 600
+        answerTimeoutSeconds: 900
         allowSessionDelete: true
         trashDeletedSessions: true
     - id: session-handoff-skill

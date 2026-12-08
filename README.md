@@ -22,7 +22,7 @@ A subagent is a child. These tools address peers, so nothing is inherited in eit
 ## Quick start for an agent
 
 1. **List.** `session_list` returns rows of `{ id, title, workspaceId, cwd, running, updatedAt, archived, pinned }`, plus the workspaces when you pass no `workspace`. Filter with `query` (title or id), `status` (`any` / `running` / `idle`), `workspace` (id or path), and `include_archived`; page with `limit` (default 20) and `offset`. Your own row carries `isSelf: true`.
-2. **Read before you send.** `session_read { session_id, max_messages, before_seq, include_tools }` returns the newest messages without waking the target. It also returns `yourMessages` (messages of yours still in flight) and `pendingRequests` (that session's prompts waiting for your answer).
+2. **Read before you send.** `session_read { session_id, max_messages, max_chars, before_seq, include_tools }` returns the newest messages without waking the target. A cut message or tool call says so; `max_chars` (up to 20000) reads more of both. It also returns `yourMessages` (messages of yours still in flight) and `pendingRequests` (that session's prompts waiting for your answer).
 3. **Send a task.** `session_send { session_id, text, wait_seconds }`. Write a self-contained message: the goal, the paths and facts it needs, and how it knows it is done. The target has none of your context.
 
 ### Reading the result
@@ -73,7 +73,7 @@ One question decides: **without this result, can my next step still make progres
 | `accept_requests` | Answer that session's approval prompts and questions while it works on this message. Default `false`. |
 | `request_id` | Answer that session's pending request instead of sending a message. |
 | `decision` | With `request_id`, for an approval: `allow`, `deny`, or `human` (pass it to the user). |
-| `answers` | With `request_id`, for several questions: `[{ id, selected: ["label"], custom: "free text" }]`. |
+| `answers` | With `request_id`, for several questions or a multi-select question: `[{ id, selected: ["label"], custom: "free text" }]`. |
 
 Each message is capped at `maxMessageChars` (8000); over that, shorten it or point at a file.
 
@@ -96,10 +96,10 @@ You answer only within the authority you already have: your own session must alr
 | Request | Reply |
 |---|---|
 | a tool approval, or a single approval prompt | `session_send { session_id, request_id, decision: "allow" }` (or `"deny"`, or `"human"`) |
-| one question | `session_send { session_id, request_id, text: "<option label or free text>" }` |
+| one question | `session_send { session_id, request_id, text: "<option label or free text>" }` (a multi-select question takes `answers` instead, with several labels in `selected`) |
 | several questions | `session_send { session_id, request_id, answers: [{ id, selected: [...] }, ...] }` |
 
-`allow` is for this call or this session only: `always allow` is never offered to an agent, and a plan review never goes to one. Add `wait_seconds` to keep waiting for the final result after answering. Unanswered for `answerTimeoutSeconds` (600), or passed on with `"human"`, the prompt continues to the user. You cannot answer a request that belongs to another sender's task; the plugin refuses it.
+`allow` is for this call or this session only: `always allow` is never offered to an agent, and a plan review never goes to one. Add `wait_seconds` to keep waiting for the final result after answering. Unanswered for `answerTimeoutSeconds` (900), or passed on with `"human"`, the prompt continues to the user. Each pending request carries `answerWith` (the form its answer takes) and `answerBy` (the UTC deadline). A `request_id` answer after that is not applied: it returns `lateAnswer: true` and a `status` — `stale` with the user's answer, `waiting-on-user` while the user decides, or `gone` when the user dismissed the prompt or nobody could answer it — instead of being told only that the request is gone. You cannot answer a request that belongs to another sender's task; the plugin refuses it.
 
 > **An agent is not the user.** A prompt arriving from a peer does not make a risky action routine. Allow a tool when it is the work that was asked for and nothing outside it; pass anything destructive, out of scope, or unclear to the user with `decision: "human"`. macOS Accessibility and Screen Recording are system settings no agent can grant.
 
@@ -109,7 +109,7 @@ A steered message joins a turn that is already running, so one turn can carry me
 
 ## Hops
 
-Every peer message carries a hop count on its first line (`[Message from session "Build" (session-…) via dsh-session-handoff · hop 1]`). Sending from a turn that was itself started by a hop-*n* message creates a hop-*n+1* message; the chain stops at `maxHops` (3), and the refusal says to answer in the conversation instead. A reply adds no hop — it is labelled with the hop level of the sender's own context — so call and return always fits. Answers to a pending request bypass the hop count.
+Every peer message carries a hop count and its send time on the first line (`[Message from session "Build" (session-…) via dsh-session-handoff · hop 1 · sent 2026-12-08 13:18:32Z]`). A message queues behind a busy turn, so the stamp is what lets the receiver judge whether it is still news. Sending from a turn that was itself started by a hop-*n* message creates a hop-*n+1* message; the chain stops at `maxHops` (3), and the refusal says to answer in the conversation instead. A reply adds no hop — it is labelled with the hop level of the sender's own context — so call and return always fits. Answers to a pending request bypass the hop count.
 
 ## Rate limits
 
@@ -184,12 +184,12 @@ These are the keys the bundle ships, in `cordis.patch.yml`; override them in the
     maxWaitSeconds: 300
     maxReplyChars: 8000
     forwardRequests: true      # 0.4 name: allowAgentAnswers
-    answerTimeoutSeconds: 600
+    answerTimeoutSeconds: 900
     allowSessionDelete: true
     trashDeletedSessions: true
 ```
 
-Two more keys are read with defaults and can be added the same way: `maxMessageChars` (8000, one sent message) and `maxReadChars` (2000, per message in `session_read`).
+Two more keys are read with defaults and can be added the same way: `maxMessageChars` (8000, one sent message) and `maxReadChars` (2000, per message in `session_read`; one call may pass `max_chars` up to 20000).
 
 ## Guards
 
@@ -203,7 +203,7 @@ Two more keys are read with defaults and can be added the same way: `maxMessageC
 | Retries of the same tool call | deduplicated |
 | Directory roots for `session_create` | `~` |
 | Create a missing directory | only with `create_directory: true` |
-| Approval prompts and questions during a turn your message started | come to a sender that has full file access or asked with `accept_requests` (`forwardRequests`); the user otherwise, and after `answerTimeoutSeconds` 600 |
+| Approval prompts and questions during a turn your message started | come to a sender that has full file access or asked with `accept_requests` (`forwardRequests`); the user otherwise, and after `answerTimeoutSeconds` 900 |
 | Persistent grants ("Always allow") and plan reviews by an agent | never |
 | A prompt in a turn carrying more than one sender's message | the user decides; no sender is guessed |
 | Answering a request of another sender's task | refused |
@@ -212,7 +212,7 @@ Two more keys are read with defaults and can be added the same way: `maxMessageC
 | Delete | on (`allowSessionDelete`); files go to a trash folder (`trashDeletedSessions`) |
 | Trash retention | the newest 20 deletions; older roots are pruned on the next delete |
 | Unregister the workspace on delete | only with `remove_empty_workspace: true`, and only when it has no other session; the directory is never touched |
-| Characters per sent message / per read message / per reported response | 8000 / 2000 / 8000 |
+| Characters per sent message / per read message / per reported response | 8000 / 2000 (`max_chars` up to 20000) / 8000 |
 
 ## Verified live (DSH 0.2.2-rc.5 Desktop, 2026-12-07)
 

@@ -1,10 +1,10 @@
 // Offline smoke test against mocked Host services. Run: node test/smoke.mjs
 import assert from 'node:assert/strict'
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, symlinkSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir, homedir } from 'node:os'
 import { join } from 'node:path'
 import { apply } from '../index.js'
-import { readConfig } from '../lib/util.js'
+import { DEFAULTS, readConfig } from '../lib/util.js'
 import { resolveTarget } from '../lib/sessions.js'
 
 const delivered = []
@@ -42,6 +42,9 @@ const services = {
       ...(agents['session-stuck'] ? [{ sessionId: 'session-stuck', updatedAt: 0, running: false, blank: false, cwd: '/w/two' }] : []),
       ...(agents['session-gate'] ? [{ sessionId: 'session-gate', updatedAt: 0, running: false, blank: false, cwd: '/w/two' }] : []),
       ...(agents['session-share'] ? [{ sessionId: 'session-share', updatedAt: 0, running: false, blank: false, cwd: '/w/two' }] : []),
+      ...(agents['session-fix-1'] ? [{ sessionId: 'session-fix-1', updatedAt: 0, running: false, blank: false, cwd: '/w/two' }] : []),
+      ...(agents['session-fix-2'] ? [{ sessionId: 'session-fix-2', updatedAt: 0, running: false, blank: false, cwd: '/w/two' }] : []),
+      ...(agents['session-fix-3'] ? [{ sessionId: 'session-fix-3', updatedAt: 0, running: false, blank: false, cwd: '/w/two' }] : []),
     ] }),
     resolveAgent: async id => (agents[id] ? { agent: agents[id] } : { error: { message: 'not found' } }),
     events: async () => ({ hasMore: true, records: [
@@ -155,7 +158,7 @@ await assert.rejects(call('session_send', { session_id: 'session-b', decision: '
   await tick()
   const message = lastTo('session-b').m
   assert.equal(message.source.kind, 'agent-message')
-  assert.match(message.content[0].text, /^\[Message from session "Alpha" \(session-a\) via dsh-session-handoff · hop 1\]/)
+  assert.match(message.content[0].text, /^\[Message from session "Alpha" \(session-a\) via dsh-session-handoff · hop 1 · sent \d{4}-\d\d-\d\d \d\d:\d\d:\d\dZ\]/)
   // The footer says how to answer and why answering twice is wrong, and still allows new words.
   assert.match(message.content[0].text, /Answer it in your own conversation/)
   assert.match(message.content[0].text, /would report it twice/)
@@ -210,7 +213,7 @@ D.events.push(
   assert.equal(notice.mode, 'queue', 'an idle sender is woken')
   assert.equal(notice.m.source.senderSessionId, 'session-a')
   const text = notice.m.content[0].text
-  assert.match(text, /^\[Reply from session "Alpha" \(session-a\) via dsh-session-handoff · hop 1\]/, 'reply keeps the sender at its own depth')
+  assert.match(text, /^\[Reply from session "Alpha" \(session-a\) via dsh-session-handoff · hop 1 · sent \d{4}-\d\d-\d\d \d\d:\d\d:\d\dZ\]/, 'reply keeps the sender at its own depth')
   assert.match(text, /Status: failed/)
   assert.match(text, /rate limited by provider/)
   assert.match(text, /Last response:\npartial/)
@@ -641,6 +644,241 @@ assert.ok(homedir())
   const link = join(mkdtempSync(join(tmpdir(), 'dsh-link-')), 'escape')
   symlinkSync('/etc', link)
   await assert.rejects(call('session_create', { path: join(link, 'elsewhere'), create_directory: true }), /outside the allowed roots/)
+}
+
+// A request keeps what the user actually sees: option notes, the multi-select
+// rule, the deadline, and the warning that re-asking in your own session shows
+// the user two different option sets.
+{
+  const F1 = agents['session-fix-1'] = fakeAgent('session-fix-1', '/w/two')
+  const started = call('session_send', { session_id: 'session-fix-1', text: 'transfer the four models' })
+  await tick()
+  emit('agent/inbox/claimed', { agent: F1, message: lastTo('session-fix-1').m, turn: 1 })
+  await started
+  const held = waterfall('user-questions/request', { agent: F1, questions: [{
+    id: 'dest_root',
+    question: 'Where do the four directories go?',
+    options: [
+      { label: 'keep RL-HF', description: 'nothing moves, zero risk' },
+      { label: 'move to SFT', description: 'about 15 minutes' },
+    ],
+    multiSelect: true,
+  }] }, async () => ({ answers: [{ id: 'dest_root', selected: ['keep RL-HF'] }] }))
+  await tick()
+  const frame = lastTo('session-a').m.content[0].text
+  assert.match(frame, /Question \(dest_root\): Where do the four directories go\?/)
+  assert.match(frame, /Options: "keep RL-HF" — nothing moves, zero risk, "move to SFT" — about 15 minutes/)
+  assert.match(frame, /Select one or more labels\./)
+  assert.match(frame, /Select one or more labels\.\n\nAnswer with session_send: .* and answers \(one item per question id; selected takes one or more labels\)/)
+  assert.match(frame, /do not ask the same question in your own session/)
+  assert.match(frame, /Unanswered by \d{4}-\d\d-\d\d \d\d:\d\d:\d\dZ \(900s\)/)
+  const [view] = (await call('session_read', { session_id: 'session-fix-1' })).pendingRequests
+  assert.deepEqual(view.questions[0].optionNotes, { 'keep RL-HF': 'nothing moves, zero risk', 'move to SFT': 'about 15 minutes' })
+  assert.deepEqual(view.questions[0].options, ['keep RL-HF', 'move to SFT'])
+
+  // Passing it to the user is remembered: a late answer learns what the user said
+  // instead of letting the sender restate its own conclusion.
+  const passed = await call('session_send', { session_id: 'session-fix-1', request_id: view.requestId, decision: 'human' })
+  assert.equal(passed.answered.outcome, 'passed-to-user')
+  assert.deepEqual(await held, { answers: [{ id: 'dest_root', selected: ['keep RL-HF'] }] })
+  await tick()
+  const late = await call('session_send', { session_id: 'session-fix-1', request_id: view.requestId, text: 'move to SFT' })
+  assert.equal(late.lateAnswer, true, JSON.stringify(late))
+  assert.equal(late.status, 'stale')
+  assert.match(late.note, /who answered/)
+  assert.match(late.note, /keep RL-HF/)
+  assert.equal(late.answered.by, 'the user')
+  assert.equal(late.answered.answer, 'dest_root: keep RL-HF')
+  assert.deepEqual(late.answered.answers.map(answer => answer.id), ['dest_root'])
+
+  // Before the user answers, a late answer is told to stop and not to send its
+  // own decision as a message.
+  const unanswered = waterfall('user-questions/request', { agent: F1, questions: [{ id: 'second', question: 'Still there?' }] }, () => new Promise(() => {}))
+  await tick()
+  const waitingView = (await call('session_read', { session_id: 'session-fix-1' })).pendingRequests.find(item => item.requestId !== view.requestId)
+  const forwarded = await call('session_send', { session_id: 'session-fix-1', request_id: waitingView.requestId, decision: 'human' })
+  assert.equal(forwarded.answered.outcome, 'passed-to-user')
+  const early = await call('session_send', { session_id: 'session-fix-1', request_id: waitingView.requestId, text: 'still here' })
+  assert.equal(early.lateAnswer, true)
+  assert.equal(early.status, 'waiting-on-user')
+  assert.match(early.note, /still unanswered/)
+  assert.match(early.note, /do not send your own decision as a message/)
+  void unanswered
+
+  // Several labels on one multi-select question travel as answers, and the
+  // frame told the peer to use that form.
+  const two = waterfall('user-questions/request', { agent: F1, questions: [{ id: 'pick', question: 'Which two?', options: [{ label: 'a' }, { label: 'b' }, { label: 'c' }], multiSelect: true }] }, async () => 'unused')
+  await tick()
+  const pickView = (await call('session_read', { session_id: 'session-fix-1' })).pendingRequests.find(item => item.questions[0].id === 'pick')
+  await call('session_send', { session_id: 'session-fix-1', request_id: pickView.requestId, answers: [{ id: 'pick', selected: ['a', 'c'] }] })
+  assert.deepEqual(await two, { answers: [{ id: 'pick', selected: ['a', 'c'] }] })
+
+  // A prompt the user cancelled is not "still waiting": there will be no answer.
+  const dropped = waterfall('user-questions/request', { agent: F1, questions: [{ id: 'gone', question: 'Cancel me?' }] }, async () => { throw new Error('user cancelled') }).catch(error => error.message)
+  await tick()
+  const goneView = (await call('session_read', { session_id: 'session-fix-1' })).pendingRequests.find(item => item.questions[0].id === 'gone')
+  await call('session_send', { session_id: 'session-fix-1', request_id: goneView.requestId, decision: 'human' })
+  assert.match(await dropped, /user cancelled/)
+  await tick()
+  const lateGone = await call('session_send', { session_id: 'session-fix-1', request_id: goneView.requestId, text: 'still here' })
+  assert.equal(lateGone.status, 'gone')
+  assert.match(lateGone.note, /dismissed or cancelled/)
+
+  // A question too long to forward whole is cut, but the answer instructions —
+  // which are the protocol — survive.
+  const big = waterfall('user-questions/request', { agent: F1, questions: [
+    { id: 'big', question: 'x'.repeat(5000) },
+    { id: 'big2', question: 'x'.repeat(5000) },
+    { id: 'big3', question: 'x'.repeat(5000) },
+  ] }, async () => null)
+  await tick()
+  const bigFrame = lastTo('session-a').m.content[0].text
+  assert.match(bigFrame, /more characters cut/)
+  assert.ok(bigFrame.length <= 8100, `frame stays near the send limit (${bigFrame.length})`)
+  assert.match(bigFrame, /Answer with session_send: session_id="session-fix-1"/)
+  assert.match(bigFrame, /This request comes from a peer session/)
+  const bigView = (await call('session_read', { session_id: 'session-fix-1' })).pendingRequests.find(item => item.questions[0].id === 'big')
+  assert.equal(bigView.questions[0].question.length < 3200, true)
+  assert.match(bigView.questions[0].question, /characters cut/)
+  emit('session/event', { id: 'session-fix-1' }, { type: 'turn/end', data: { turn: 1, reason: { kind: 'completed' } } })
+  await big
+}
+
+// A reply longer than maxReplyChars says it was cut, and session_read can read
+// more of it on request.
+{
+  const F2 = agents['session-fix-2'] = fakeAgent('session-fix-2', '/w/two')
+  const before = delivered.length
+  await call('session_send', { session_id: 'session-fix-2', text: 'write a long report' })
+  playTurn(F2, 1, { text: 'y'.repeat(9000) })
+  await tick()
+  const reply = delivered.slice(before).find(item => item.to === 'session-a')
+  assert.match(reply.m.content[0].text, /Status: completed/)
+  assert.match(reply.m.content[0].text, /was cut at 8000 characters/)
+  const reread = await call('session_read', { session_id: 'session-fix-2' })
+  assert.equal(reread.messages[1].text, 'hi there', 'the shared mock transcript is unchanged for other sessions')
+  // A cut read says how to read the rest, and max_chars lifts the cap.
+  const realEvents = services.sessionController.events
+  services.sessionController.events = async () => ({ hasMore: false, records: [
+    { type: 'event', event: { type: 'assistant/message', seq: 1, time: 1, data: { message: { content: [{ type: 'text', text: 'y'.repeat(9000) }] } } } },
+    { type: 'event', event: { type: 'tool/call', seq: 2, time: 2, data: { name: 'bash', arguments: JSON.stringify({ command: 'x'.repeat(600) }) } } },
+  ] })
+  try {
+    const narrow = await call('session_read', { session_id: 'session-fix-2', include_tools: true })
+    assert.equal(narrow.cutMessages, 2)
+    assert.match(narrow.cutNote, /messages at 2000 characters/)
+    assert.match(narrow.messages[0].text, /call session_read again with a larger max_chars/)
+    assert.equal(narrow.messages[1].truncated, true, 'a cut tool call is labelled')
+    const wide = await call('session_read', { session_id: 'session-fix-2', max_chars: 20000 })
+    assert.equal(wide.messages[0].text.length, 9000, 'max_chars lifts the cap')
+    assert.equal(wide.cutMessages, undefined)
+  } finally {
+    services.sessionController.events = realEvents
+  }
+}
+
+// The bundle patch is what an install actually runs with: it must not set a
+// key back to an older default (it once kept answerTimeoutSeconds at 600).
+{
+  const patch = readFileSync(new URL('../cordis.patch.yml', import.meta.url), 'utf8')
+  const block = patch.slice(patch.indexOf('id: session-handoff\n'), patch.indexOf('id: session-handoff-skill'))
+  const scalars = [...block.matchAll(/^ {8}(\w+): (\d+|true|false)$/gmu)]
+  assert.ok(scalars.length >= 8, 'the patch rows were found')
+  for (const [, key, value] of scalars) {
+    assert.equal(String(DEFAULTS[key]), value, `cordis.patch.yml ${key} matches the code default`)
+  }
+}
+
+// A late answer reports how the user's prompt really ended; the inline
+// needs-input result carries the same instructions as the request message.
+{
+  const F3 = agents['session-fix-3'] = fakeAgent('session-fix-3', '/w/two')
+  const pending = async () => (await call('session_read', { session_id: 'session-fix-3' })).pendingRequests ?? []
+  const started = call('session_send', { session_id: 'session-fix-3', text: 'clean up the cache', wait_seconds: 30 })
+  await tick()
+  emit('agent/inbox/claimed', { agent: F3, message: lastTo('session-fix-3').m, turn: 1 })
+  const approval = waterfall('approval/request', { agent: F3, toolName: 'bash', reason: 'rm -rf cache' }, async () => 'allowed-once')
+  const waited = await started
+  assert.equal(waited.status, 'needs-input')
+  const [req] = waited.pendingRequests
+  assert.equal(req.answerWith, 'decision "allow" or "deny"')
+  assert.match(req.answerBy, /^\d{4}-\d\d-\d\d \d\d:\d\d:\d\dZ$/)
+  assert.match(waited.note, /what its answerWith says, before its answerBy/)
+  assert.match(waited.note, /do not ask the same question in your own session/)
+
+  // The user allows it after the sender passed it on: a late deny learns that.
+  await call('session_send', { session_id: 'session-fix-3', request_id: req.requestId, decision: 'human' })
+  assert.equal(await approval, 'allowed-once')
+  await tick()
+  const late = await call('session_send', { session_id: 'session-fix-3', request_id: req.requestId, decision: 'deny' })
+  assert.equal(late.lateAnswer, true)
+  assert.equal(late.status, 'stale')
+  assert.equal(late.answered.answer, 'allowed-once')
+  assert.equal(late.sessionId, 'session-fix-3')
+
+  // A late answer from another sender is refused even though the request is remembered.
+  await assert.rejects(call('session_send', { session_id: 'session-fix-3', request_id: req.requestId, decision: 'allow' }, B), /No pending request/)
+
+  // An approval nobody could answer is gone, not answered "cancelled".
+  const noOne = waterfall('approval/request', { agent: F3, toolName: 'bash' }, async () => 'cancelled')
+  await tick()
+  const [noOneView] = await pending()
+  await call('session_send', { session_id: 'session-fix-3', request_id: noOneView.requestId, decision: 'human' })
+  assert.equal(await noOne, 'cancelled')
+  await tick()
+  const lateNoOne = await call('session_send', { session_id: 'session-fix-3', request_id: noOneView.requestId, decision: 'allow' })
+  assert.equal(lateNoOne.status, 'gone')
+  assert.equal(lateNoOne.answered.by, undefined)
+
+  // A question the user dismissed ({ cancelled: true }) is gone, not "answered".
+  // Its long option note stays on the Options line.
+  const dismissed = waterfall('user-questions/request', { agent: F3, questions: [{
+    id: 'which',
+    question: 'Which cache?',
+    options: [{ label: 'all' }, { label: 'none', description: 'keep\nthem '.repeat(60) }],
+  }] }, async () => ({ cancelled: true }))
+  await tick()
+  const [questionView] = await pending()
+  const note = questionView.questions[0].optionNotes.none
+  assert.equal(note.includes('\n'), false, 'an option note is one line')
+  assert.ok(note.endsWith('…') && note.length <= 160, note)
+  assert.equal(questionView.answerWith, 'text (an option label or free text)')
+  assert.match(lastTo('session-a').m.content[0].text, /\nOptions: "all", "none" — keep them keep them [^\n]*…\n\nAnswer with session_send/)
+  await call('session_send', { session_id: 'session-fix-3', request_id: questionView.requestId, decision: 'human' })
+  assert.deepEqual(await dismissed, { cancelled: true })
+  await tick()
+  const lateDismissed = await call('session_send', { session_id: 'session-fix-3', request_id: questionView.requestId, text: 'all' })
+  assert.equal(lateDismissed.status, 'gone')
+  assert.match(lateDismissed.note, /dismissed or cancelled/)
+  emit('session/event', { id: 'session-fix-3' }, { type: 'turn/end', data: { turn: 1, reason: { kind: 'completed' } } })
+}
+
+// session_read never sends the caller around in circles: max_chars reaches
+// tool calls, and at the 20000 ceiling the marker stops asking for more.
+{
+  const realEvents = services.sessionController.events
+  services.sessionController.events = async () => ({ hasMore: false, records: [
+    { type: 'event', event: { type: 'assistant/message', seq: 1, time: 1, data: { message: { content: [{ type: 'text', text: 'z'.repeat(25000) }] } } } },
+    { type: 'event', event: { type: 'tool/call', seq: 2, time: 2, data: { name: 'bash', arguments: JSON.stringify({ command: 'x'.repeat(600) }) } } },
+  ] })
+  try {
+    const plain = await call('session_read', { session_id: 'session-fix-2', include_tools: true })
+    assert.equal(plain.messages[0].text.indexOf('\n'), 2000, 'the default stays maxReadChars')
+    assert.match(plain.messages[1].text, /larger max_chars, up to 20000\]$/)
+    assert.match(plain.cutNote, /messages at 2000 characters, tool calls at 300/)
+    const capped = await call('session_read', { session_id: 'session-fix-2', include_tools: true, max_chars: 50000 })
+    assert.equal(capped.messages[0].text.indexOf('\n'), 20000)
+    assert.match(capped.messages[0].text, /session_read shows at most 20000 characters of one message\]$/)
+    assert.doesNotMatch(capped.cutNote, /larger max_chars/)
+    assert.equal(capped.messages[1].truncated, undefined, 'an explicit max_chars reaches tool calls too')
+    assert.equal(capped.cutMessages, 1)
+    const tiny = await call('session_read', { session_id: 'session-fix-2', max_chars: 5 })
+    assert.equal(tiny.messages[0].text.indexOf('\n'), 200, 'max_chars has a floor of 200')
+    const junk = await call('session_read', { session_id: 'session-fix-2', max_chars: 0 })
+    assert.equal(junk.messages[0].text.indexOf('\n'), 2000, 'a non-positive max_chars means the default')
+  } finally {
+    services.sessionController.events = realEvents
+  }
 }
 
 // Plugin unload ends a waiting send instead of leaving it dangling.
