@@ -15,6 +15,18 @@ Agents in one DSH session can find, read, and create other sessions, and send th
 
 The bundled `session-handoff` skill tells the agent how to write a self-contained task, read the result, and answer requests.
 
+## Sessions side card
+
+A **Sessions** tab in the side card shows which sessions are working right now and which session handed work to which. If you have Better Sidebar it sits beside Files and Tasks; otherwise it is in DSH's right sidebar. Open it from the **+** menu.
+
+- **Filters:** Working, Linked, or All. Handoffs count from the last 24 hours, 7 days, or 30 days.
+- **Tree view:** each sender, with the sessions it handed work to nested beneath it.
+- **Map view:** the same links as arrows from sender to receiver.
+- **Handoff state:** a chip shows whether the receiver is *working on it*, has the message *queued*, or *asks for an answer*. Waiting is shown in amber on both sides: the session that asked, and the sender that *needs to answer*.
+- **Session details:** select a session to see what it is doing now, the sessions it is linked to, and its handoff history. **Open session** switches to it.
+
+Earlier handoffs are read once from the session logs. New ones are added as they happen.
+
 ## Safety
 
 - Only top-level sessions get the tools. Subagents do not.

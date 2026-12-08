@@ -1,7 +1,7 @@
 {
   "meta": {
     "title": "Session handoff",
-    "description": "Lets agents list, read, and create other sessions, including in new workspaces, and send them tasks like subagents: the final response, failures, approval prompts, and questions come back to the sender, which answers them as the user would or passes them to the user. Also compacts sessions, switches their model or permission preset, and archives or deletes them. Adds 6 tools for top-level sessions and the session-handoff skill.",
+    "description": "Lets agents list, read, and create other sessions, including in new workspaces, and send them tasks like subagents: the final response, failures, approval prompts, and questions come back to the sender, which answers them as the user would or passes them to the user. Also compacts sessions, switches their model or permission preset, and archives or deletes them. Adds 6 tools for top-level sessions and the session-handoff skill. A Sessions side card shows which sessions are working and which handed work to which.",
     "detail": "docs/DETAIL.md"
   }
 }

@@ -21,6 +21,8 @@ import { SendLedger, createSession, deliver } from './lib/delivery.js'
 import { runCommand } from './lib/command.js'
 import { removeSession } from './lib/remove.js'
 import { Exchanges } from './lib/exchange.js'
+import { HandoffHistory, boardSnapshot } from './lib/board.js'
+import { registerRoutes } from './lib/routes.js'
 
 export const name = 'dsh-session-handoff'
 export const inject = ['tools']
@@ -160,14 +162,22 @@ function createTools(ctx, config, ledger, exchanges) {
   ]
 }
 
-/** Register the six tools for top-level sessions, and the exchange tracker. */
+/**
+ * Register the six tools for top-level sessions, the exchange tracker, and the
+ * handoff history behind the Sessions page.
+ */
 export function apply(ctx, rawConfig) {
   const config = readConfig(rawConfig)
   const ledger = new SendLedger()
   const exchanges = new Exchanges(ctx, config)
   exchanges.install()
+  const history = new HandoffHistory(ctx)
+  history.install()
   const when = ({ agent }) => agent !== undefined && isTopLevel(agent)
   for (const definition of createTools(ctx, config, ledger, exchanges)) {
     ctx.effect(() => ctx.tools.register(definition, { when }), `session-handoff: ${definition.name}`)
   }
+  registerRoutes(ctx, {
+    board: body => boardSnapshot(ctx, history, exchanges, { rescan: body.rescan === true }),
+  })
 }

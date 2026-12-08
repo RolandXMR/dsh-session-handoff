@@ -4,7 +4,8 @@ import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSyn
 import { tmpdir, homedir } from 'node:os'
 import { join } from 'node:path'
 import { apply } from '../index.js'
-import { DEFAULTS, readConfig } from '../lib/util.js'
+import { DEFAULTS, contentText, readConfig } from '../lib/util.js'
+import { HandoffHistory, boardSnapshot, parseHandoff } from '../lib/board.js'
 import { resolveTarget } from '../lib/sessions.js'
 import { Exchanges } from '../lib/exchange.js'
 
@@ -33,7 +34,7 @@ const workspaces = [
 const services = {
   sessionController: {
     list: async () => ({ items: [
-      { sessionId: 'session-a', updatedAt: 3, running: true, blank: false, cwd: '/w/one', projections: { values: { title: 'Alpha' } } },
+      { sessionId: 'session-a', updatedAt: Date.now() - 1000, running: true, blank: false, cwd: '/w/one', projections: { values: { title: 'Alpha' } } },
       { sessionId: 'session-b', updatedAt: 2, running: false, blank: false, cwd: '/w/two', projections: { values: { title: 'Beta' } } },
       { sessionId: 'session-old', updatedAt: 1, running: false, blank: false, cwd: '/w/two' },
       { sessionId: 'session-c', updatedAt: 4, running: false, blank: false, origin: 'subagent', cwd: '/w/two' },
@@ -96,6 +97,8 @@ services.approval = { setPolicy: (agent, policy) => permissionLog.push(`${agent.
 // A fake DSH home so delete never touches ~/.dsh.
 const home = mkdtempSync(join(tmpdir(), 'dsh-home-'))
 mkdirSync(join(home, 'sessions'), { recursive: true })
+// The handoff history writes its cache under the DSH home.
+process.env.DSH_HOME = home
 const logDir = id => join(home, 'sessions', '--w-two--', id)
 services.sessionPersistence = {
   list: async () => [],
@@ -1009,6 +1012,74 @@ assert.ok(homedir())
   const { late } = timed.answer({ id: 'caller-t' }, { session_id: 'target-t', request_id: questionView.requestId, text: 'no' })
   assert.equal(late.status, 'stale')
   assert.match(late.note, /the answer window closed\), who answered: q: yes\nThat is the decision; yours was not applied\./)
+}
+
+// The Sessions page reads every frame this plugin writes, old and new.
+{
+  const message = delivered.find(item => item.to === 'session-b' && contentText(item.m.content).startsWith('[Message from')).m
+  const parsedMessage = parseHandoff(contentText(message.content))
+  assert.equal(parsedMessage.kind, 'message')
+  assert.equal(parsedMessage.other, message.source.senderSessionId)
+  assert.ok(parsedMessage.preview.length > 0 && !parsedMessage.preview.includes('[Answer as'), parsedMessage.preview)
+  const reply = delivered.find(item => contentText(item.m.content).startsWith('[Reply from')).m
+  const parsedReply = parseHandoff(contentText(reply.content))
+  assert.equal(parsedReply.kind, 'reply')
+  assert.match(parsedReply.status, /^(completed|failed|cancelled)$/)
+  assert.ok(parsedReply.re.length > 0)
+  const request = delivered.find(item => contentText(item.m.content).startsWith('[Request from')).m
+  assert.equal(parseHandoff(contentText(request.content)).kind, 'request')
+  assert.deepEqual(
+    parseHandoff('[Message from session "Old" (session-x1) via session-handoff · hop 2/3]\n\nhello there\n\n[Reply with session_send.]'),
+    { kind: 'message', other: 'session-x1', otherTitle: 'Old', hop: 2, preview: 'hello there' },
+  )
+  assert.equal(parseHandoff('[Message from someone] not ours'), undefined)
+  assert.equal(parseHandoff('quoted: [Message from session "A" (session-a) via dsh-session-handoff · hop 1]'), undefined, 'only a first-line header counts')
+
+  // Live capture, a log read, and the board in one pass, cached under the DSH home.
+  const file = join(home, 'session-handoff', 'board-test.json')
+  const scans = []
+  services.sessionQuery = {
+    filterEvents: async (id, filters) => {
+      scans.push(id)
+      assert.deepEqual(filters.map(filter => filter.kind), ['type', 'text'])
+      return id === 'session-a'
+        ? [{ seq: 4, time: Date.now() - 60_000, text: '[Reply from session "Beta" (session-b) via dsh-session-handoff · hop 0 · sent x]\n\nYour message: "do it"\nStatus: completed\n\nResponse:\nall done\n\n[This is another agent\'s answer, not the user\'s.]' }]
+        : []
+    },
+  }
+  const history = new HandoffHistory(ctx, file)
+  history.install()
+  emit('session/event', { id: 'session-b' }, { type: 'user/message', seq: 77, time: Date.now(), data: message })
+  emit('session/event', { id: 'session-b' }, { type: 'user/message', seq: 77, time: Date.now(), data: message })
+  emit('session/event', { id: 'session-b' }, { type: 'user/message', seq: 78, time: Date.now(), data: { content: [{ type: 'text', text: 'hi' }], source: { kind: 'user' } } })
+  const exchangesForBoard = new Exchanges(ctx, readConfig({}))
+  const first = await boardSnapshot(ctx, history, exchangesForBoard)
+  assert.equal(first.events.filter(event => event.to === 'session-b').length, 1, 'a message seen twice is kept once')
+  await history.refresh([])
+  const board = await boardSnapshot(ctx, history, exchangesForBoard)
+  assert.ok(scans.includes('session-a'), 'recent sessions are read once')
+  const fromLog = board.events.find(event => event.id === 'session-a:4')
+  assert.deepEqual([fromLog.kind, fromLog.from, fromLog.to, fromLog.status, fromLog.preview, fromLog.re], ['reply', 'session-b', 'session-a', 'completed', 'all done', 'do it'])
+  assert.ok(board.sessions.some(row => row.id === 'session-a') && !board.sessions.some(row => row.archived && row.id === 'session-old'))
+  assert.deepEqual(Object.keys(board.live), ['messages', 'requests'])
+  const scanned = scans.length
+  await boardSnapshot(ctx, history, exchangesForBoard)
+  // Even when it keeps changing: its new messages arrive live.
+  await history.refresh([{ id: 'session-a', updatedAt: new Date(Date.now() + 60_000).toISOString(), archived: false }])
+  assert.equal(scans.length, scanned, 'a log read in this process is not read again')
+  // In flight: an open exchange appears with its sender and target.
+  const live = exchangesForBoard.open({ messageId: 'm-live', callerId: 'session-a', targetId: 'session-b', text: 'work', hop: 1 })
+  assert.deepEqual((await boardSnapshot(ctx, history, exchangesForBoard)).live.messages.map(item => [item.from, item.to, item.state]), [['session-a', 'session-b', 'queued']])
+  exchangesForBoard.discard(live)
+  // The cache survives a reload, so nothing is read twice across restarts.
+  const disposeHistory = disposers.at(-1)
+  disposeHistory()
+  const saved = JSON.parse(readFileSync(file, 'utf8'))
+  assert.equal(saved.version, 1)
+  assert.ok(saved.events.some(event => event.id === 'session-a:4'))
+  const reloaded = new HandoffHistory(ctx, file)
+  reloaded.install()
+  assert.ok(reloaded.list().some(event => event.id === 'session-a:4'))
 }
 
 // Plugin unload ends a waiting send instead of leaving it dangling.

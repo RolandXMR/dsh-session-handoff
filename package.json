@@ -1,22 +1,39 @@
 {
   "name": "dsh-session-handoff",
   "version": "1.0.0",
-  "description": "Session handoff and communication for DeepSeek Harness: agents list, read, and create sessions, send them tasks and get the final result back like a subagent (with their approval prompts and questions), compact them, switch their model or permission preset, and archive or delete them.",
+  "description": "Session handoff and communication for DeepSeek Harness: agents list, read, and create sessions, send them tasks and get the final result back like a subagent (with their approval prompts and questions), compact them, switch their model or permission preset, and archive or delete them. A Sessions side card shows which sessions are working and which handed work to which.",
   "license": "MIT",
   "author": "RolandXMR",
-  "repository": { "type": "git", "url": "git+https://github.com/RolandXMR/dsh-session-handoff.git" },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/RolandXMR/dsh-session-handoff.git"
+  },
   "keywords": ["dsh", "deepseek-harness", "dsh-plugin", "session", "handoff"],
   "type": "module",
   "main": "index.js",
   "exports": {
     ".": "./index.js",
+    "./client": "./client.js",
     "./package.json": "./package.json",
     "./cordis.patch.yml": "./cordis.patch.yml",
     "./locale/*.json": "./locale/*.json",
     "./icon": "./icon.svg"
   },
-  "files": ["index.js", "lib", "skills", "cordis.patch.yml", "locale/*.json", "docs", "icon.svg", "README.md", "LICENSE"],
-  "dsh": { "bundle": { "patch": "./cordis.patch.yml" } },
-  "engines": { "node": ">=22", "dsh": ">=0.2.2-rc.5 <0.3.0" },
-  "scripts": { "check": "node --check index.js && for f in lib/*.js; do node --check $f; done && node test/smoke.mjs" }
+  "files": ["index.js", "client.js", "lib", "skills", "cordis.patch.yml", "locale/*.json", "docs", "icon.svg", "README.md", "LICENSE"],
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    },
+    "client": {
+      "platform": "web",
+      "inject": ["@deepseek-ai/dsh-client-locale", "@deepseek-ai/dsh-client-ui-sidebar-right", "@deepseek-ai/dsh-client-ui-workspace"]
+    }
+  },
+  "engines": {
+    "node": ">=22",
+    "dsh": ">=0.2.2-rc.5 <0.3.0"
+  },
+  "scripts": {
+    "check": "node --check index.js && node --check client.js && for f in lib/*.js; do node --check $f || exit 1; done && node test/smoke.mjs"
+  }
 }
