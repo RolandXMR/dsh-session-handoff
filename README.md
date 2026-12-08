@@ -114,7 +114,7 @@ Every peer message carries a hop count and its send time on the first line (`[Me
 
 ## Rate limits
 
-A sender may message each target once every `minSendIntervalSeconds` (10 s), and send at most `maxSendsPerMinute` (6) messages a minute in total; a refused send says how long to wait. Answers to requests bypass both limits. A retry of the same tool call returns the remembered result instead of sending twice — `session_create`'s first message is the one exception.
+A sender may message each target once every `minSendIntervalSeconds` (10 s), and send at most `maxSendsPerMinute` (6) messages a minute in total; a refused send says how long to wait. Answers to requests bypass both limits. A retry of the same tool call returns the remembered result instead of sending twice, and a retried `session_create` returns the session it already made.
 
 ## Delete and the trash
 
@@ -165,9 +165,11 @@ Design choices:
 - **No runtime dependencies.** Services are reached through `ctx.get`, so the bundle installs without resolving `@deepseek-ai/*` packages.
 - **Subagents are excluded.** Tools are registered with a `when` condition that admits only top-level sessions.
 
-### Model switching
+### Permission presets
 
-`session_command` with `command: "permission"` shows a session's permission preset and the available ones, or with `action: "set"` and `preset` switches it; `session_send` and `session_create` take `permission` to switch before the message runs. A preset bundles a sandbox mode and an approval policy: under `danger-full-access` the target asks nothing, so nothing reaches you or the user. The switch goes through DSH's own permission service, the path of the composer's picker and `/permission`, applies from the target's next tool call, and leaves the user's default for new sessions unchanged.
+`session_command` with `command: "permission"` shows a session's permission preset and the available ones, or with `action: "set"` and `preset` switches it; `session_send` and `session_create` take `permission` to switch before the message runs. A preset bundles a sandbox mode and an approval policy: under `danger-full-access` the target asks nothing, so nothing reaches you or the user. The switch goes through DSH's own permission service, the path of the composer's picker and `/permission`, applies from the target's next tool call, and leaves the user's default for new sessions unchanged. If the message then fails to go out, the target's previous preset is restored.
+
+### Model switching
 
 `session_command` with `command: "model"` shows a session's model (`list_models: true` adds the available models by provider; `model` and `provider` then filter that list) or, with `action: "set"`, switches it: pass `model` (and `provider` when the id exists in several providers) and optionally `reasoning_effort`. `session_create` takes the same `provider`, `model`, and `reasoning_effort` for the new session. The switch records a `model/selection` event, exactly as the composer's model picker does, and takes effect from the session's next step; DSH adds its own model-switch notice to the conversation. Unlike the picker, it does not change the user's default model for new sessions.
 
@@ -186,7 +188,7 @@ These are the keys the bundle ships, in `cordis.patch.yml`; override them in the
     maxSendsPerMinute: 6
     maxWaitSeconds: 300
     maxReplyChars: 8000
-    forwardRequests: true      # 0.4 name: allowAgentAnswers
+    forwardRequests: true
     answerTimeoutSeconds: 0    # 0: no limit, like a question to the user
     allowSessionDelete: true
     trashDeletedSessions: true
@@ -227,17 +229,17 @@ Two more keys are read with defaults and can be added the same way: `maxMessageC
 | `session_create` in a missing directory with `create_directory: true` | ok: directory, workspace, and session created; first message woke it; reply returned with `wait_seconds` |
 | `session_send` with `wait_seconds` | ok: reply returned; target identified the sender as another session, not the user |
 | Send to own session | refused |
-| `compact` | ok in 0.1.3: runs through the command runtime in the target's scope (`Compacted 21 history items (~23059 tokens)`) |
-| Hop counting on replies | ok in 0.1.2+: a reply sent in a turn started by a hop-1 message went out as hop 2 |
+| `compact` | ok: runs through the command runtime in the target's scope (`Compacted 21 history items (~23059 tokens)`) |
+| Hop counting on replies | ok: a reply sent in a turn started by a hop-1 message went out as hop 2 |
 | Peer frame without `wait_seconds` | ok: an FYI message got no reply |
 | `include_archived` on `session_list`; `session_read` of an archived session | ok |
 | Code reload after editing the linked package | ok: toggle the plugin off and on in Plugins (no restart needed once installed) |
-| `compact` on Relay Check (0.4.0 session) | ok: `Compacted 99 history items (~89229 tokens)`; next `session_send` answered `healthy` with its earlier context intact |
+| `compact` on a long session | ok: `Compacted 99 history items (~89229 tokens)`; next `session_send` answered `healthy` with its earlier context intact |
 | `model` show with `list_models` and a `model` filter | ok: `hydrogen` returned the four Gemini 4 Hydrogen variants |
 | `model` set to `cursor-subscription/gemini-4-hydrogen-high`, then back to `sipo/gpt-6.1-sol-algorithm` with `reasoning_effort: high` | ok: the log shows `model/selection`, DSH's model-changed notice, and the next request header on the new route; the reply named the new model; the user's default model stayed unchanged |
-| `session_delete` of two test sessions with `stop_running` and `remove_empty_workspace` | ok: logs moved to `~/.dsh/session-handoff-trash/…`, both workspaces unregistered, sessions gone from the sidebar (0.4.0 also removes the emptied project folder) |
+| `session_delete` of two test sessions with `stop_running` and `remove_empty_workspace` | ok: logs moved to `~/.dsh/session-handoff-trash/…`, both workspaces unregistered, sessions gone from the sidebar, emptied project folder removed |
 
-### Call and return (0.5.0, re-run 2026-12-07 after a DSH restart)
+### Call and return (re-run 2026-12-07 after a DSH restart)
 
 | Check | Result |
 |---|---|
@@ -250,7 +252,7 @@ Two more keys are read with defaults and can be added the same way: `maxMessageC
 | Unanswered message after a failed turn | ok: the `ACCOUNT_QUOTA` failure carried the new `note`; the next message's frame carried "treat it as abandoned", that turn answered only the new instruction, and the message after it had no such line |
 | Approval forwarding | ok before this restart: a sandbox-escalation approval came back as `needs-input`, `decision: "deny"` reached the target, and it reported the file was not created. Not reproducible afterwards, because new sessions inherit `danger-full-access` and never ask |
 
-The 0.6.0 behaviour — answering only with the access you have, and labelling a result from a shared turn — is covered by `npm run check`, which drives both request waterfalls and the turn events against mocked Host services.
+Forwarding prompts to the sender, the permission presets, and labelling a result from a shared turn are covered by `npm run check`, which drives both request waterfalls, the permission service, and the turn events against mocked Host services; they have not yet been re-run live.
 
 ## Develop
 

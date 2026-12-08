@@ -135,9 +135,12 @@ assert.deepEqual([...tools.keys()].sort(), ['session_command', 'session_create',
 assert.equal(tools.get('session_list').opts.when({ agent: C }), false, 'hidden from subagents')
 assert.equal(tools.get('session_list').opts.when({ agent: A }), true)
 
-// The 0.4 config name of forwardRequests is still honoured; the new one wins.
-assert.equal(readConfig({ allowAgentAnswers: false }).forwardRequests, false)
-assert.equal(readConfig({ forwardRequests: true, allowAgentAnswers: false }).forwardRequests, true)
+// A row value replaces a default only when it has the default's type; numbers must be finite and not negative.
+assert.equal(readConfig({ forwardRequests: false }).forwardRequests, false)
+assert.equal(readConfig({ maxHops: -1 }).maxHops, DEFAULTS.maxHops)
+assert.equal(readConfig({ maxWaitSeconds: Number.NaN }).maxWaitSeconds, DEFAULTS.maxWaitSeconds)
+assert.equal(readConfig({ maxWaitSeconds: '60' }).maxWaitSeconds, DEFAULTS.maxWaitSeconds)
+assert.equal(readConfig({ answerTimeoutSeconds: 30 }).answerTimeoutSeconds, 30)
 
 const signal = new AbortController().signal
 const call = (name, args, agent = A, callId = Math.random().toString(36)) => tools.get(name).def.execute(args, { agent, signal, callId })
@@ -190,7 +193,7 @@ await assert.rejects(call('session_send', { session_id: 'session-b', decision: '
 // Real order: turn/start, the peer message, then context messages DSH appends.
 B.events.push(
   { type: 'turn/start', data: { turn: 1 } },
-  { type: 'user/message', data: { source: { kind: 'agent-message' }, content: [{ type: 'text', text: '[Message from x via session-handoff · hop 3/3]' }] } },
+  { type: 'user/message', data: { source: { kind: 'agent-message' }, content: [{ type: 'text', text: '[Message from x via dsh-session-handoff · hop 3]' }] } },
   { type: 'user/message', data: { source: { kind: 'runtime-context' }, content: [{ type: 'text', text: 'ctx' }] } },
   { type: 'user/message', data: { source: { kind: 'time-context' }, content: [{ type: 'text', text: 'time' }] } },
 )
@@ -201,7 +204,7 @@ agents['session-d'] = D
 D.events.push(
   { type: 'turn/start', data: { turn: 1 } },
   { type: 'user/message', data: { source: { kind: 'agent-message' }, content: [{ type: 'text', text: '[Message from y via dsh-session-handoff · hop 1]' }] } },
-  { type: 'user/message', data: { source: { kind: 'agent-message' }, content: [{ type: 'text', text: 'quote: [Message from z via session-handoff · hop 3/3]' }] } },
+  { type: 'user/message', data: { source: { kind: 'agent-message' }, content: [{ type: 'text', text: 'quote: [Message from z via dsh-session-handoff · hop 3]' }] } },
   { type: 'user/message', data: { source: { kind: 'skill-catalog' }, content: [{ type: 'text', text: 'skills' }] } },
 )
 
@@ -395,6 +398,21 @@ assert.deepEqual((await call('session_read', { session_id: 'session-new' })).you
   assert.deepEqual(r2.sharedWith.map(item => item.messageId), [r1.messageId])
 }
 
+// The idle safety net ends a shared turn the same way: each result names the other.
+{
+  const S2 = agents['session-share-2'] = fakeAgent('session-share-2', '/w/two')
+  const one = call('session_send', { session_id: 'session-share-2', text: 'from A', wait_seconds: 30 }, A)
+  const two = call('session_send', { session_id: 'session-share-2', text: 'from E', wait_seconds: 30 }, agents['session-e'])
+  await tick()
+  for (const item of delivered.filter(entry => entry.to === 'session-share-2')) emit('agent/inbox/claimed', { agent: S2, message: item.m, turn: 1 })
+  emit('agent/status', { agent: S2, status: 'idle' })
+  const [r1, r2] = await Promise.all([one, two])
+  assert.equal(r1.sharedTurn, true, JSON.stringify(r1))
+  assert.deepEqual(r1.sharedWith.map(item => item.messageId), [r2.messageId])
+  assert.equal(r2.sharedTurn, true, JSON.stringify(r2))
+  assert.deepEqual(r2.sharedWith.map(item => item.messageId), [r1.messageId])
+}
+
 // A sender blocked in session_send gets the request in its result, answers, and keeps waiting.
 {
   const realState = services.sessionController.state
@@ -564,7 +582,8 @@ assert.ok(homedir())
   const effort = await call('session_command', { session_id: 'session-m', command: 'model', action: 'set', provider: 'sipo', model: 'gpt-x', reasoning_effort: 'bogus' })
   assert.equal(effort.status, 'error')
   assert.equal(M.model.current().model, 'gemini-4-hydrogen-high', 'failed switch keeps the selection')
-  assert.equal((await call('session_command', { session_id: 'session-m', command: 'model', action: 'clear' })).status, 'error')
+  await assert.rejects(call('session_command', { session_id: 'session-m', command: 'model', action: 'clear' }), /model takes show or set, not "clear"/)
+  await assert.rejects(call('session_command', { session_id: 'session-m', command: 'reset' }), /Unsupported command "reset"\. Supported: compact, model, permission\./)
   delete agents['session-new']
   const made = await call('session_create', { path: tmpdir(), title: 'M', model: 'gemini-4-hydrogen-high', reasoning_effort: 'high' })
   assert.deepEqual(made.model, { provider: 'cursor-subscription', model: 'gemini-4-hydrogen-high', reasoningEffort: 'high' })
@@ -920,6 +939,36 @@ assert.ok(homedir())
   const made = await call('session_create', { path: tmpdir(), permission: 'danger-full-access' }, E)
   assert.equal(made.permission, 'danger-full-access')
   assert.equal(presetState.get('session-new'), 'danger-full-access')
+}
+
+// A send whose delivery fails leaves the target's permission as it was.
+{
+  const sender = agents['session-perm-sender'] = fakeAgent('session-perm-sender', '/w/two')
+  const broken = agents['session-broken'] = fakeAgent('session-broken', '/w/two')
+  broken.followup = () => { throw new Error('inbox closed') }
+  await assert.rejects(call('session_send', { session_id: 'session-broken', text: 'go', permission: 'danger-full-access' }, sender), /Delivery to session-broken failed: inbox closed/)
+  assert.equal(presetState.get('session-broken'), 'workspace-write', 'the switch is undone when nothing was sent')
+  // A blank permission is no permission: the message goes out unchanged.
+  broken.followup = m => delivered.push({ to: 'session-broken', m, mode: 'queue' })
+  const sent = await call('session_send', { session_id: 'session-broken', text: 'go', permission: ' ', notify: false }, sender)
+  assert.equal(sent.status, 'delivered')
+  assert.equal(sent.permission, undefined)
+}
+
+// A retried session_create returns the session it made instead of making another.
+{
+  const realCreate = services.sessionController.create
+  let creates = 0
+  services.sessionController.create = async req => { creates += 1; return realCreate(req) }
+  try {
+    const first = await call('session_create', { path: tmpdir(), title: 'Once' }, A, 'create-call-1')
+    const again = await call('session_create', { path: tmpdir(), title: 'Once' }, A, 'create-call-1')
+    assert.equal(creates, 1)
+    assert.equal(again.replayed, true)
+    assert.equal(again.sessionId, first.sessionId)
+  } finally {
+    services.sessionController.create = realCreate
+  }
 }
 
 // answerTimeoutSeconds > 0 is the opt-in deadline: the request names it, and
