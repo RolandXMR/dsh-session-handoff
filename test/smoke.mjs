@@ -1128,7 +1128,7 @@ assert.ok(homedir())
   const end = source.indexOf('    // ---- icons')
   assert.ok(start > 0 && end > start, 'the diagram geometry section is gone')
   const geometry = new Function(`${source.slice(start, end)};
-    return { layoutDiagram, straightRoute, runsOverCard, needsRouting }`)()
+    return { layoutDiagram, diagramNodes, straightRoute, runsOverCard, needsRouting }`)()
   const order = ['a', 'b', 'c', 'd', 'e', 'f']
   const rank = id => order.indexOf(id)
   const shapes = {
@@ -1137,12 +1137,38 @@ assert.ok(homedir())
     loop: [['a', 'b'], ['b', 'a']],
     'two roots': [['a', 'b'], ['c', 'd'], ['d', 'e']],
     'skips a level': [['a', 'b'], ['b', 'c'], ['a', 'c']],
+    // The Working filter's usual shape: sessions at work that handed work to
+    // nobody. They used to draw no card at all, which left the panel blank.
+    'no handoffs at all': [],
+    // One handoff, and three sessions that share nothing with it.
+    'mostly alone': [['a', 'b']],
   }
+  // Sessions that no handoff names still have to be drawn: that is the point of
+  // the Working filter.
+  const namedIds = { 'no handoffs at all': ['a', 'b', 'c', 'd'], 'mostly alone': ['a', 'b', 'c', 'd'] }
   for (const [name, shape] of Object.entries(shapes)) {
-    const ids = [...new Set(shape.flat())]
+    const ids = namedIds[name] ?? [...new Set(shape.flat())]
     const edges = shape.map(([src, dst]) => ({ src, dst }))
+    if (name === 'no handoffs at all') {
+      const drawn = geometry.diagramNodes([], new Set(ids))
+      assert.deepEqual([...drawn].sort(), [...ids].sort(), 'a session in scope is drawn even with no handoff')
+    }
+    if (name === 'mostly alone') {
+      // The far end of a handoff keeps its card even out of scope, so the arrow
+      // that points into the scope can be read.
+      const drawn = geometry.diagramNodes([{ from: 'z', to: 'a', messages: 1, live: [], lastAt: 1 }], new Set(ids))
+      assert.deepEqual([...drawn].sort(), ['a', 'b', 'c', 'd', 'z'], 'the far end of a handoff keeps its card')
+    }
     for (const width of [360, 460, 760]) {
       const layout = geometry.layoutDiagram(ids, edges, rank, width)
+      if (name === 'no handoffs at all') {
+        // No handoff to lay out, so they share one band: the diagram is a block
+        // of rows, not a stack of bands with an empty gutter between each card.
+        const cardH = Math.max(...[...layout.boxes.values()].map(box => box.h))
+        const rows = Math.ceil(ids.length / layout.cols)
+        assert.ok(layout.height < (rows + 1) * cardH,
+          `${name} @${width}: the cards sit ${Math.round(layout.height / cardH)} card-heights apart instead of in ${rows} rows`)
+      }
       const boxes = [...layout.boxes.entries()]
       assert.equal(boxes.length, ids.length, `${name}: every session gets a card`)
       for (const [id, box] of boxes) {

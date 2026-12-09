@@ -544,6 +544,27 @@ window.__ModuleLoader__.load({
     const LANE_PITCH = 6
 
     /**
+     * The sessions the diagram draws: everyone in scope, plus the other end of
+     * any handoff that touches one of them — a session that handed work to a
+     * working one explains the arrow, so it keeps its card even when it is not
+     * itself in scope.
+     *
+     * Everyone in scope is drawn even with no handoff at all. Four sessions
+     * working on four unrelated things are four cards without arrows, which is
+     * the true picture of the panel; drawing only the ends of handoffs left the
+     * working panel empty the moment nothing had been handed over.
+     */
+    function diagramNodes(pairs, scope) {
+      const ids = new Set(scope)
+      for (const pair of pairs) {
+        if (!scope.has(pair.from) && !scope.has(pair.to)) continue
+        ids.add(pair.from)
+        ids.add(pair.to)
+      }
+      return [...ids]
+    }
+
+    /**
      * Lay the sessions out top down: a sender sits above the sessions it handed
      * work to, so a chain reads downwards the way the handoffs happen.
      *
@@ -575,8 +596,10 @@ window.__ModuleLoader__.load({
       }
       const byRank = (left, right) => rank(left) - rank(right)
 
-      // Groups of sessions that reach each other through handoffs. A session
-      // with no handoff at all is a group of one and gets a band of its own.
+      // Groups of sessions that reach each other through handoffs, biggest
+      // first. Sessions with no handoff at all reach nobody, so they share ONE
+      // band at the bottom: they have no edges to lay out, and a band apiece
+      // would fill the panel with whitespace between unrelated cards.
       const seen = new Set()
       const groups = []
       for (const start of [...ids].sort(byRank)) {
@@ -592,6 +615,9 @@ window.__ModuleLoader__.load({
         groups.push(members.sort(byRank))
       }
       groups.sort((left, right) => right.length - left.length || byRank(left[0], right[0]))
+      const singles = groups.filter(group => group.length === 1).flat().sort(byRank)
+      const membersList = groups.filter(group => group.length > 1)
+      if (singles.length > 0) membersList.push(singles)
 
       /** The levels of one group: every session below each session that sends to it. */
       const levelsOf = members => {
@@ -647,7 +673,7 @@ window.__ModuleLoader__.load({
       }
 
       // The bands: one group's levels, the tallest first, each centred.
-      const bands = groups.map(members => {
+      const bands = membersList.map(members => {
         const levels = levelsOf(members)
         let height = 0
         const tops = levels.map(level => {
@@ -1008,7 +1034,10 @@ window.__ModuleLoader__.load({
       if ([...fact.liveIn, ...fact.liveOut].some(message => message.state === 'running')) return t('card.works')
       if (fact.liveIn.length > 0 || fact.liveOut.length > 0) return t('card.queued')
       const count = fact.in.length + fact.out.length
-      return count > 0 ? plural(t, 'card.handoffs', count) : t('card.none')
+      // A session that handed work to nobody has nothing to say in the bar: the
+      // card's body already says it is on no handoff, so the bar keeps only the
+      // state dot and the time.
+      return count > 0 ? plural(t, 'card.handoffs', count) : ''
     }
 
     /**
@@ -1088,15 +1117,7 @@ window.__ModuleLoader__.load({
         return () => observer.disconnect()
       }, [])
 
-      const nodeIds = useMemo(() => {
-        const ids = new Set()
-        for (const pair of model.pairs) {
-          if (!scope.has(pair.from) && !scope.has(pair.to)) continue
-          ids.add(pair.from)
-          ids.add(pair.to)
-        }
-        return [...ids]
-      }, [model, scope])
+      const nodeIds = useMemo(() => diagramNodes(model.pairs, scope), [model, scope])
 
       // One arrow per pair of sessions; the busier direction sets the flow and
       // the other direction only adds an arrow head at the start.
@@ -1158,10 +1179,32 @@ window.__ModuleLoader__.load({
       const focus = hoverId !== null && layout.boxes.has(hoverId) ? hoverId : null
       const touching = edge => focus !== null && (edge.src === focus || edge.dst === focus)
       const near = new Set(focus === null ? [] : [focus, ...edges.filter(touching).flatMap(edge => [edge.src, edge.dst])])
+      // The legend says what an arrow means, so it only lists the arrows this
+      // diagram actually draws: no arrows, no legend.
+      const states = new Set(edges.map(edge => edge.state))
+      const legend = [
+        { state: 'idle', key: 'dg.legend.sent', head: true },
+        { state: 'live', key: 'dg.legend.live' },
+        { state: 'waiting', key: 'dg.legend.waiting' },
+      ].filter(item => states.has(item.state))
+      // The canvas is fitted to the panel, so it can never be wider than it.
+      // The width is FLOORED inside the measured width, because a fraction of a
+      // pixel over it is all it takes for the panel to grow a horizontal
+      // scrollbar over a diagram that already fits.
+      const canvasW = Math.min(Math.floor(layout.width * scale), width)
+      const canvasH = Math.floor(layout.height * scale)
+
+      const legendEl = legend.length === 0 ? null : h('div', { className: 'shb-dg-legend' },
+        legend.map(item => h('span', { key: item.state },
+          h('svg', { width: 20, height: 8, 'aria-hidden': true },
+            item.head
+              ? [h('path', { key: 'line', d: 'M1 4h13', className: 'shb-legend-line' }), h('path', { key: 'head', d: 'M12 1l4 3-4 3', className: 'shb-legend-line' })]
+              : h('path', { d: 'M1 4h18', className: 'shb-legend-line', 'data-state': item.state })),
+          t(item.key))))
 
       return h('div', { className: 'shb-dg' },
         h('div', { className: 'shb-dg-scroll', ref: hostRef, role: 'group', 'aria-label': t('dg.label') },
-          h('div', { className: 'shb-dg-sizer', style: { width: round(layout.width * scale), height: round(layout.height * scale) } },
+          h('div', { className: 'shb-dg-sizer', style: { width: canvasW, height: canvasH } },
           h('div', {
             className: 'shb-dg-inner',
             style: { width: round(layout.width), height: round(layout.height), transform: scale === 1 ? undefined : `scale(${scale})` },
@@ -1210,10 +1253,7 @@ window.__ModuleLoader__.load({
               onOpen,
               onHover: setHoverId,
             }))))),
-        h('div', { className: 'shb-dg-legend' },
-          h('span', null, h('svg', { width: 20, height: 8, 'aria-hidden': true }, h('path', { d: 'M1 4h13', className: 'shb-legend-line' }), h('path', { d: 'M12 1l4 3-4 3', className: 'shb-legend-line' })), t('dg.legend.sent')),
-          h('span', null, h('svg', { width: 20, height: 8, 'aria-hidden': true }, h('path', { d: 'M1 4h18', className: 'shb-legend-line', 'data-state': 'live' })), t('dg.legend.live')),
-          h('span', null, h('svg', { width: 20, height: 8, 'aria-hidden': true }, h('path', { d: 'M1 4h18', className: 'shb-legend-line', 'data-state': 'waiting' })), t('dg.legend.waiting'))))
+        legendEl)
     }
 
     // ---- detail ------------------------------------------------------------------
@@ -1451,6 +1491,10 @@ window.__ModuleLoader__.load({
               onClick: () => setWindowKey(key),
             }, t(`window.${key}.short`)))))
 
+        // The diagram is the whole panel — its canvas fills the body, and the
+        // body itself never scrolls (see `.shb-body[data-view="diagram"]`), so
+        // the panel has exactly one scroller and no second scrollbar.
+        const diagramMode = !firstLoad && scope.size > 0 && view === 'diagram'
         let body
         if (firstLoad) {
           body = board.error === null ? h('div', { className: 'shb-empty', role: 'status' }, t('loading')) : null
@@ -1459,7 +1503,7 @@ window.__ModuleLoader__.load({
             h('p', null, filter === 'working' ? t('empty.working') : filter === 'linked' ? t('empty.linked', { window: windowLabel }) : t('empty.all')),
             filter === 'linked' || (filter === 'working' && counts.linked === 0) ? h('p', { className: 'shb-empty-hint' }, t('empty.hint')) : null,
             filter === 'working' && counts.all > 0 ? h('button', { type: 'button', className: 'shb-outline', onClick: () => setFilter('all') }, t('empty.showAll')) : null)
-        } else if (view === 'diagram') {
+        } else if (diagramMode) {
           // The diagram is the page, handoffs or not: a session with no handoff
           // is still a session at work, and a box of its own says so.
           body = h(DiagramView, { model, scope, rank, t, now, currentId, onSelect: select, onOpen: openSession })
@@ -1477,7 +1521,7 @@ window.__ModuleLoader__.load({
             : null,
           scan?.state === 'reading' ? h('div', { className: 'shb-banner', role: 'status' }, t('scan.reading', { done: scan.done, total: scan.total })) : null,
           scan?.state === 'unavailable' ? h('div', { className: 'shb-banner' }, t('scan.unavailable')) : null,
-          h('div', { className: 'shb-body' }, body))
+          h('div', { className: 'shb-body', 'data-view': diagramMode ? 'diagram' : undefined }, body))
       }
     }
 
@@ -1487,7 +1531,7 @@ window.__ModuleLoader__.load({
     // only for a handoff that waits for an answer.
 
     const CSS = `
-.shb-root{--shb-live:var(--dsw-alias-state-business-primary,var(--dsw-alias-brand-primary,#3b82f6));--shb-warn:var(--dsw-alias-state-warn-primary,#d99a06);--shb-l1:var(--dsw-alias-border-l1,rgba(127,127,127,.12));--shb-l2:var(--dsw-alias-border-l2,rgba(127,127,127,.2));flex:1;min-height:0;height:100%;display:flex;flex-direction:column;color:var(--dsw-alias-label-primary,inherit);font:var(--dsw-font-xxs-12,400 12px/18px system-ui);-webkit-font-smoothing:antialiased;container-type:inline-size;container-name:shb}
+.shb-root{--shb-live:var(--dsw-alias-state-business-primary,var(--dsw-alias-brand-primary,#3b82f6));--shb-warn:var(--dsw-alias-state-warn-primary,#d99a06);--shb-l1:var(--dsw-alias-border-l1,rgba(127,127,127,.12));--shb-l2:var(--dsw-alias-border-l2,rgba(127,127,127,.2));flex:1;min-width:0;min-height:0;height:100%;display:flex;flex-direction:column;overflow:hidden;color:var(--dsw-alias-label-primary,inherit);font:var(--dsw-font-xxs-12,400 12px/18px system-ui);-webkit-font-smoothing:antialiased;container-type:inline-size;container-name:shb}
 .shb-root *,.shb-root *::before,.shb-root *::after{box-sizing:border-box}
 .shb-root button{font:inherit;color:inherit}
 .shb-root :focus-visible{outline:2px solid var(--dsw-alias-interactive-bg-hover-accent,var(--shb-live));outline-offset:-1px}
@@ -1524,7 +1568,11 @@ window.__ModuleLoader__.load({
 .shb-segment button[aria-pressed="true"]{background:var(--dsw-alias-interactive-bg-hover,rgba(127,127,127,.12));color:var(--dsw-alias-label-primary,inherit)}
 .shb-banner{flex:none;display:flex;align-items:center;justify-content:space-between;gap:8px;margin:2px 10px 4px;padding:0 2px;color:var(--dsw-alias-label-tertiary,inherit);font:var(--dsw-font-xxxs-11,400 11px/16px system-ui)}
 .shb-banner[data-tone="error"]{padding:6px 8px;border-radius:6px;color:var(--dsw-alias-state-error-primary,#d33);background:color-mix(in srgb,var(--dsw-alias-state-error-primary,#d33) 8%,transparent)}
-.shb-body{flex:1;min-height:0;overflow:auto;padding:2px 0 40px;scrollbar-width:thin}
+.shb-body{flex:1;min-height:0;overflow:auto;overflow-x:hidden;padding:2px 0 40px;scrollbar-width:thin}
+/* The diagram IS the panel: its canvas fills the body and the body itself does
+   not scroll, so the panel has one scroller (the canvas) and the legend stays
+   pinned to the bottom instead of floating under a short diagram. */
+.shb-body[data-view="diagram"]{display:flex;flex-direction:column;overflow:hidden;padding:0}
 
 /* tree: Tasks' tree rows, with the handoff state at the end of the receiving row */
 .shb-tree{padding:0 10px}
@@ -1577,9 +1625,14 @@ window.__ModuleLoader__.load({
    what the session is doing. Its HEIGHT IS FIXED, because the layout hands the
    card an exact box and draws the arrows from that box — the card clips
    instead of growing, so a long name can never push the diagram out of shape. */
-.shb-dg{flex:1;min-height:0;display:flex;flex-direction:column}
-.shb-dg-scroll{flex:1;min-height:0;overflow:auto;scrollbar-width:thin;background-image:radial-gradient(circle,var(--shb-l2) .7px,transparent .7px);background-size:16px 16px;background-position:0 0}
-.shb-dg-sizer{position:relative}
+.shb-dg{flex:1;min-width:0;min-height:0;display:flex;flex-direction:column}
+/* Never a horizontal scrollbar: the canvas is fitted to the panel's width, so
+   the only scroll the diagram ever needs is down. */
+.shb-dg-scroll{flex:1;min-width:0;min-height:0;overflow-x:hidden;overflow-y:auto;scrollbar-width:thin;background-image:radial-gradient(circle,var(--shb-l2) .7px,transparent .7px);background-size:16px 16px;background-position:0 0}
+/* The sizer is the canvas at the size the view draws it: a scaled canvas (see
+   DIAGRAM_WIDE) sits inside it, and the clip keeps the unscaled layout wider
+   than the sizer from ever asking the panel for a scrollbar. */
+.shb-dg-sizer{position:relative;overflow:hidden}
 .shb-dg-inner{position:absolute;top:0;left:0;transform-origin:0 0;overflow:hidden}
 .shb-dg-edges{position:absolute;top:0;left:0;overflow:visible;pointer-events:none}
 
@@ -1669,7 +1722,7 @@ window.__ModuleLoader__.load({
 .shb-detail-bar{flex:none;display:flex;align-items:center;height:32px;padding:0 6px;border-bottom:1px solid var(--shb-l1)}
 .shb-back{display:inline-flex;align-items:center;gap:4px;height:26px;padding:0 8px 0 4px;border:0;border-radius:6px;background:transparent;color:var(--dsw-alias-label-secondary,inherit);cursor:pointer}
 .shb-back:hover{background:var(--dsw-alias-interactive-bg-hover,rgba(127,127,127,.08));color:var(--dsw-alias-label-primary,inherit)}
-.shb-detail-body{flex:1;min-height:0;overflow:auto;padding:12px 14px 40px;scrollbar-width:thin}
+.shb-detail-body{flex:1;min-width:0;min-height:0;overflow-x:hidden;overflow-y:auto;padding:12px 14px 40px;scrollbar-width:thin}
 .shb-detail-head{display:flex;align-items:center;gap:6px;margin-bottom:6px}
 .shb-status{display:inline-flex;align-items:center;gap:5px;padding:0 7px 0 5px;height:20px;border-radius:10px;background:var(--dsw-alias-interactive-bg-hover,rgba(127,127,127,.08));color:var(--dsw-alias-label-secondary,inherit);font:var(--dsw-font-xxxs-11,400 11px/16px system-ui)}
 .shb-status[data-status="working"]{color:var(--shb-live)}
