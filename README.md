@@ -126,12 +126,11 @@ The trash keeps the newest 20 deletions and prunes older roots on the next delet
 
 For the user, the plugin adds a **Sessions** tab to the side card. It sits beside Files, Tasks, and Side chat when [dsh-better-sidebar](https://github.com/omdsh-dev/DSH-better-sidebar) is installed, and in DSH's own right sidebar otherwise. Open it from the side card's **+** menu. It shows two things at a glance: which sessions are working right now, and which session handed work to which.
 
-- **Header.** It shows how many sessions are working and how many questions are waiting for an answer. It also has the diagram/list switch and Refresh.
-- **Filters.**
+- **Header.** It shows how many sessions are working, how many questions are waiting for an answer, how many cards are drawn, and Refresh.
+- **Filters.** There are two, because there are two things to look at here.
   - **Working** (the default) shows sessions that are running, waiting for an answer, owe one, have a message queued, or have handed out work that is still running.
   - **Linked** shows sessions with a handoff in the chosen time window: 24 h, 7 d, or 30 d.
-  - **All** shows every session that is not archived.
-- **The diagram** (the default view). Every session is a card on a dotted canvas, and every handoff is an arrow between two cards, so `Design Plugin → RL/SFT Data → Merlin Slime Conversion` reads top to bottom.
+- **The diagram.** Every session is a card on a dotted canvas, and every handoff is an arrow between two cards, so `Design Plugin → RL/SFT Data → Merlin Slime Conversion` reads top to bottom.
   - Every session in the filter is a card, whether or not it ever handed work on: four sessions working on four unrelated things are four cards and no arrows, which is the true picture. A session that is *not* in the filter still keeps its card when a handoff points into the filter, so the arrow can be read from both ends.
   - A card carries the session's state as a coloured pill, its workspace or *you are here*, its name, the message or question it is carrying, and a bar with what it is doing right now. The bar sweeps while the session works.
   - A sender sits above the sessions it handed work to. A level of siblings sits side by side. Sessions with no handoff at all share one band at the bottom rather than a band each, so unrelated idle sessions do not fill the panel with gutters.
@@ -141,16 +140,13 @@ For the user, the plugin adds a **Sessions** tab to the side card. It sits besid
   - **The panel never scrolls sideways.** The canvas is fitted to the measured width and floored inside it, the canvas clips itself, and the panel's own scroll container hides horizontal overflow — so the only scrollbar the card ever grows is the vertical one, and the diagram itself is the only thing that scrolls (the legend stays pinned at the bottom).
   - Hover over a session to light up its links and fade the rest; hover over a link's label to see the counts in each direction and when the last handoff happened.
   - This conversation is marked.
-- **The list** (the other view). The same handoffs as indented rows: each sender with the sessions it handed work to nested beneath it, the state of each handoff at the end of the row, and sessions without handoffs under *No handoffs*. A session that has two senders, or sits in a loop, is listed again as *shown above*.
 - **Statuses.**
   - *Waiting for an answer* means a session asked its sender something and is waiting.
   - *Needs to answer* means the other side: the sender that owes the answer. It is amber too, so the session that has to act stands out.
-- **Details.** Click a session to see:
-  - what it is doing right now, quoting the message it works on or the question it waits on, and for how long;
-  - the sessions it is linked to, with counts in both directions;
-  - its handoff history: sent, received, answered, asked.
-
-  Session names in these sentences are links. **Open session** switches to the session. Double-click a row, or use its open button, to go there directly. **Back** or Escape returns to the list.
+- **The window.** Click a card and a small window opens next to it — the way the Tasks card shows a task — instead of replacing the panel. It says what the session is doing right now (quoting the message it works on or the question it waits on, and for how long), the sessions it is linked to with counts in both directions, and its handoff history: sent, received, answered, asked. The card that owns the window keeps a ring, so the window is never orphaned.
+  - The window opens under its card, moves beside it when the bottom of the screen would clip it, and only goes over the diagram when there is no room beside either — the side card is tall and narrow, so covering the diagram to show one card's details is the last resort. It never leaves the screen, and it stays beside its card while the diagram scrolls.
+  - Only the middle of the window scrolls, so the head and the one action stay put. Escape, a click outside, a hidden window, or the card leaving the viewport closes it.
+  - Session names inside the window are links: clicking one moves the window to that session. **Open session** switches to the session, and double-clicking a card still goes there directly.
 
 Where the data comes from:
 

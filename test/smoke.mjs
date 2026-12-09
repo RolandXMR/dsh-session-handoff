@@ -1202,4 +1202,49 @@ assert.ok(homedir())
   }
 }
 
+// The window's placement: under the card, over it, or beside it — never off the
+// viewport, and never on top of the card it belongs to. Placement is pure, so
+// it is exercised here instead of in a browser.
+{
+  const source = readFileSync(new URL('../client.js', import.meta.url), 'utf8')
+  const start = source.indexOf("    /** The window's default width")
+  const end = source.indexOf("    /**\n     * A session's card, opened as a small window")
+  assert.ok(start > 0 && end > start, 'the window placement is gone')
+  const { popoverPlace } = new Function(`${source.slice(start, end)}; return { popoverPlace }`)()
+  const anchorAt = (left, top, width = 180, height = 115) => ({ left, top, width, height })
+  const viewport = { width: 1100, height: 820 }
+
+  // It fits under the card: sit under it, centred on it.
+  assert.deepEqual(popoverPlace(anchorAt(100, 100), { width: 300, height: 300 }, viewport), { left: 40, top: 221 })
+  // No room under: go beside it, level with its top, so it stays in sight.
+  assert.deepEqual(popoverPlace(anchorAt(100, 500), { width: 300, height: 300 }, viewport), { left: 286, top: 500 })
+  // No room beside either (a narrow window): go over it.
+  assert.deepEqual(popoverPlace(anchorAt(100, 500), { width: 300, height: 300 }, { width: 320, height: 820 }), { left: 12, top: 194 })
+  // Nowhere clear at all: stay inside the viewport over the card rather than
+  // hanging off the screen.
+  const packed = popoverPlace(anchorAt(100, 8, 180, 100), { width: 300, height: 224 }, { width: 320, height: 240 })
+  assert.deepEqual(packed, { left: 12, top: 8 })
+  // The window is clamped inside the viewport at both edges.
+  assert.equal(popoverPlace(anchorAt(0, 100), { width: 300, height: 200 }, viewport).left, 8)
+  assert.equal(popoverPlace(anchorAt(1000, 100), { width: 300, height: 200 }, viewport).left, 792)
+  // It never leaves the viewport, wherever the card is or however tall the
+  // window is; and on any viewport with room for both it also stays clear of the
+  // card — the card must stay readable while its window is open.
+  for (const [width, height] of [[320, 240], [480, 360], [640, 480], [1100, 820]]) {
+    const roomy = width >= 640 && height >= 480
+    for (const anchor of [anchorAt(0, 0), anchorAt(40, 12), anchorAt(60, height - 130), anchorAt(width - 200, height / 2), anchorAt(width / 2, height - 40)]) {
+      for (const windowSize of [{ width: 300, height: 200 }, { width: Math.min(300, width - 16), height: Math.min(420, height - 16) }]) {
+        const { left, top } = popoverPlace(anchor, windowSize, { width, height })
+        assert.ok(left >= 0 && top >= 0, `inside ${width}x${height}: ${JSON.stringify({ left, top })}`)
+        assert.ok(left + windowSize.width <= width && top + windowSize.height <= height,
+          `inside ${width}x${height}: ${JSON.stringify({ left, top, windowSize })}`)
+        if (!roomy) continue
+        const clearsSideways = left + windowSize.width <= anchor.left || left >= anchor.left + anchor.width
+        const clearsUpDown = top + windowSize.height <= anchor.top || top >= anchor.top + anchor.height
+        assert.ok(clearsSideways || clearsUpDown, `clear of the card at ${width}x${height}: ${JSON.stringify({ left, top, anchor })}`)
+      }
+    }
+  }
+}
+
 console.log('smoke ok')

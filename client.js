@@ -6,16 +6,17 @@
  * questions at a glance: which sessions are working right now, and which
  * session handed work to which.
  *
- * - Header: the page name, how many sessions work or wait for an answer,
- *   the view switch (diagram or list), and refresh.
- * - Toolbar: Working / Linked / All, and how far back handoffs count.
+ * - Header: the page name, how many sessions work or wait for an answer, how
+ *   many cards the diagram draws, and refresh.
+ * - Toolbar: Working / Linked, and how far back handoffs count.
  * - The diagram: every session is a card, a sender above the sessions it
  *   handed work to, and every handoff an arrow whose colour and motion carry
  *   its state; this conversation is marked, and a group of sessions that share
  *   no handoff sits in a band of its own.
- * - The list: the same handoffs as indented rows, for scanning a long tail.
- * - Detail: select a session to see what it is doing now, the sessions it is
- *   linked to, and its handoff history; Open session switches to it.
+ * - The window: click a card and a small window opens beside it — what the
+ *   session is doing now, the sessions it is linked to, and its handoff
+ *   history, with Open session to switch to it. The page itself never changes
+ *   under the reader; Escape or a click outside closes the window.
  *
  * Without Better Sidebar the same view registers as a tab of DSH's own right
  * sidebar. Data comes from the Host route `api/session-handoff/board`,
@@ -26,12 +27,12 @@ window.__ModuleLoader__.load({
   id: 'dsh-session-handoff',
   factory(require) {
     const React = require('react')
+    const { createPortal } = require('react-dom')
     const h = React.createElement
     const { useState, useEffect, useMemo, useRef, useCallback, useLayoutEffect } = React
 
     const NS = 'sessionHandoff'
     const TAB_ID = 'session-handoff:sessions'
-    const VIEW_KEY = 'dsh-session-handoff:view'
     const POLL_MS = 4000
     const SCAN_POLL_MS = 1500
     const WINDOWS = { day: 86_400_000, week: 7 * 86_400_000, month: 30 * 86_400_000 }
@@ -49,14 +50,10 @@ window.__ModuleLoader__.load({
         'head.none': 'none working',
         'head.count.one': '1 session',
         'head.count.other': '{count} sessions',
-        'view.label': 'View',
-        'view.diagram': 'Handoff diagram',
-        'view.list': 'List',
         'refresh': 'Refresh',
         'filter.label': 'Show sessions',
         'filter.working': 'Working',
         'filter.linked': 'Linked',
-        'filter.all': 'All',
         'window.label': 'Count handoffs from the last',
         'window.day': '24 hours',
         'window.week': '7 days',
@@ -64,14 +61,9 @@ window.__ModuleLoader__.load({
         'window.day.short': '24 h',
         'window.week.short': '7 d',
         'window.month.short': '30 d',
-        'section.links': 'Handoffs',
-        'section.alone': 'No handoffs',
         'row.current': 'this conversation',
         'card.here': 'you are here',
-        'row.repeat': 'shown above',
-        'row.active': 'active {when}',
         'row.open': 'Double-click to open the session',
-        'row.openAction': 'Open session',
         'edge.messages.one': '1 message',
         'edge.messages.other': '{count} messages',
         'edge.replies.one': '1 answered',
@@ -108,8 +100,7 @@ window.__ModuleLoader__.load({
         'group.ungrouped': 'Ungrouped',
         'empty.working': 'No session is working right now.',
         'empty.linked': 'No session handed work to another in the last {window}.',
-        'empty.all': 'No sessions yet.',
-        'empty.showAll': 'Show all sessions',
+        'empty.showLinked': 'Show linked sessions',
         'empty.hint': 'When a session hands a task to another with session_send or session_create, the two are linked here: the sender on top, the sessions it handed work to beneath it.',
         'scan.reading': 'Reading earlier handoffs ({done} of {total} sessions)…',
         'scan.unavailable': 'Earlier handoffs cannot be read in this DSH version; new ones appear as they happen.',
@@ -125,14 +116,13 @@ window.__ModuleLoader__.load({
         'dur.min': '{count} min',
         'dur.hour': '{count} h',
         'dur.day': '{count} d',
-        'detail.back': 'All sessions',
+        'detail.session': 'Session',
+        'detail.state': 'State',
         'detail.open': 'Open session',
-        'detail.openDisabled': 'This session cannot be opened from here.',
         'detail.copyId': 'Copy id',
         'detail.copied': 'Copied',
         'detail.workspace': 'Workspace',
         'detail.id': 'Session id',
-        'detail.updated': 'Last active',
         'detail.now': 'Right now',
         'detail.nothingNow': 'No handoff in progress.',
         'detail.links': 'Linked sessions',
@@ -173,14 +163,10 @@ window.__ModuleLoader__.load({
         'head.none': '没有会话在工作',
         'head.count.one': '1 个会话',
         'head.count.other': '{count} 个会话',
-        'view.label': '视图',
-        'view.diagram': '交接图',
-        'view.list': '列表',
         'refresh': '刷新',
         'filter.label': '显示会话',
         'filter.working': '工作中',
         'filter.linked': '有交接',
-        'filter.all': '全部',
         'window.label': '统计最近多久的交接',
         'window.day': '24 小时',
         'window.week': '7 天',
@@ -188,14 +174,9 @@ window.__ModuleLoader__.load({
         'window.day.short': '24 时',
         'window.week.short': '7 天',
         'window.month.short': '30 天',
-        'section.links': '交接',
-        'section.alone': '没有交接',
         'row.current': '当前对话',
         'card.here': '当前对话',
-        'row.repeat': '见上方',
-        'row.active': '{when}活跃',
         'row.open': '双击打开会话',
-        'row.openAction': '打开会话',
         'edge.messages.one': '1 条消息',
         'edge.messages.other': '{count} 条消息',
         'edge.replies.one': '已答复 1 条',
@@ -232,8 +213,7 @@ window.__ModuleLoader__.load({
         'group.ungrouped': '未分组',
         'empty.working': '当前没有正在工作的会话。',
         'empty.linked': '最近 {window}内没有会话把任务交给其他会话。',
-        'empty.all': '还没有会话。',
-        'empty.showAll': '显示全部会话',
+        'empty.showLinked': '显示有交接的会话',
         'empty.hint': '当一个会话用 session_send 或 session_create 把任务交给另一个会话时，二者会在这里相连：发送方在上，接手任务的会话在它下方。',
         'scan.reading': '正在读取早先的交接（已读取 {done}/{total} 个会话）…',
         'scan.unavailable': '当前 DSH 版本无法读取早先的交接；新的交接发生时会显示。',
@@ -249,14 +229,13 @@ window.__ModuleLoader__.load({
         'dur.min': '{count} 分钟',
         'dur.hour': '{count} 小时',
         'dur.day': '{count} 天',
-        'detail.back': '全部会话',
+        'detail.session': '会话',
+        'detail.state': '状态',
         'detail.open': '打开会话',
-        'detail.openDisabled': '无法从这里打开此会话。',
         'detail.copyId': '复制 ID',
         'detail.copied': '已复制',
         'detail.workspace': '工作区',
         'detail.id': '会话 ID',
-        'detail.updated': '最近活跃',
         'detail.now': '当前',
         'detail.nothingNow': '没有进行中的交接。',
         'detail.links': '关联会话',
@@ -831,9 +810,6 @@ window.__ModuleLoader__.load({
         d ? h('path', { d }) : null, children)
     }
     const RefreshIcon = () => h(Icon, { size: 14, d: 'M20 11a8 8 0 0 0-14.6-4.5M4 4v4h4M4 13a8 8 0 0 0 14.6 4.5M20 20v-4h-4' })
-    const ListIcon = () => h(Icon, { size: 14, d: 'M5 4v14a2 2 0 0 0 2 2h3M5 10h5M14 8h6M14 13h6M14 18h6' })
-    const DiagramIcon = () => h(Icon, { size: 14 }, h('rect', { x: 2.5, y: 9, width: 6, height: 6, rx: 1.5 }), h('rect', { x: 15.5, y: 3.5, width: 6, height: 6, rx: 1.5 }), h('rect', { x: 15.5, y: 14.5, width: 6, height: 6, rx: 1.5 }), h('path', { d: 'M8.5 12h2a2 2 0 0 0 2-2V8.5a2 2 0 0 1 2-2h1M10.5 12a2 2 0 0 1 2 2v1.5a2 2 0 0 0 2 2h1' }))
-    const BackIcon = () => h(Icon, { size: 14, d: 'M15 6l-6 6 6 6' })
     const OutIcon = () => h(Icon, { size: 12, d: 'M5 12h13m-5-5 5 5-5 5' })
     const InIcon = () => h(Icon, { size: 12, d: 'M19 12H6m5-5-5 5 5 5' })
     const ReplyIcon = () => h(Icon, { size: 12, d: 'M10 8 5 13l5 5M5 13h9a5 5 0 0 0 5-5V6' })
@@ -898,112 +874,6 @@ window.__ModuleLoader__.load({
       return lines.join('\n')
     }
 
-    /** The second line of a session row: workspace, then what it is doing or when it was last active. */
-    function rowMeta(session, fact, model, t, now) {
-      const workspace = workspaceName(model.workspaces.get(session.workspaceId), t)
-      let state
-      if (fact.status === 'idle') {
-        const updated = timeOf(session.updatedAt)
-        state = updated > 0 ? t('row.active', { when: relativeTime(updated, now, t) }) : t('status.idle')
-      } else {
-        state = t(`status.${fact.status}`)
-      }
-      return `${state} · ${workspace}`
-    }
-
-    // ---- handoff tree ------------------------------------------------------------
-
-    /**
-     * Senders on top, the sessions they handed work to nested beneath. A session
-     * reached a second time (two senders, or a cycle) is listed again as a short
-     * "shown above" row instead of repeating its subtree.
-     */
-    function buildTree(model, scope, rank) {
-      const pairs = model.pairs.filter(pair => scope.has(pair.from) || scope.has(pair.to))
-      const out = new Map()
-      const incoming = new Map()
-      const members = new Set()
-      for (const pair of pairs) {
-        members.add(pair.from)
-        members.add(pair.to)
-        if (!out.has(pair.from)) out.set(pair.from, [])
-        out.get(pair.from).push(pair)
-        incoming.set(pair.to, (incoming.get(pair.to) ?? 0) + 1)
-      }
-      const byRank = (left, right) => rank(left) - rank(right)
-      const placed = new Set()
-      const grow = (id, pair, ancestors) => {
-        const node = { id, pair, children: [], repeat: placed.has(id) || ancestors.has(id) }
-        placed.add(id)
-        if (node.repeat) return node
-        const next = new Set(ancestors).add(id)
-        node.children = [...(out.get(id) ?? [])]
-          .sort((left, right) => rank(left.to) - rank(right.to) || right.lastAt - left.lastAt)
-          .map(child => grow(child.to, child, next))
-        return node
-      }
-      const trees = []
-      for (const id of [...members].filter(id => !incoming.has(id)).sort(byRank)) trees.push(grow(id, null, new Set()))
-      // A loop has no session without a sender: start it at its busiest member.
-      for (const id of [...members].sort(byRank)) if (!placed.has(id)) trees.push(grow(id, null, new Set()))
-      const best = node => Math.min(rank(node.id), ...node.children.map(best))
-      trees.sort((left, right) => best(left) - best(right))
-      const alone = [...scope].filter(id => !members.has(id)).sort(byRank)
-      return { trees, alone }
-    }
-
-    function TreeRow({ node, depth, model, t, now, currentId, onSelect, onOpen, last }) {
-      const session = model.sessions.get(node.id)
-      const fact = model.facts.get(node.id)
-      const name = sessionName(session, t)
-      const pair = node.pair
-      const state = pair === null ? null : edgeState([pair])
-      const meta = node.repeat ? t('row.repeat') : rowMeta(session, fact, model, t, now)
-      const chip = pair === null ? null : edgeLabel(state, pair.messages, t)
-      const canOpen = session.known && !session.archived && node.id !== currentId
-      const row = h('div', {
-        className: 'shb-row',
-        'data-id': node.id,
-        'data-status': fact.status,
-        'data-current': node.id === currentId ? 'true' : undefined,
-        'data-repeat': node.repeat ? 'true' : undefined,
-      },
-      h('button', {
-        type: 'button',
-        className: 'shb-row-select',
-        title: canOpen ? t('row.open') : undefined,
-        'aria-label': [t('select', { name }), meta, chip].filter(Boolean).join(', '),
-        onClick: () => onSelect(node.id),
-        onDoubleClick: () => { if (canOpen) onOpen(node.id) },
-      },
-      h(StatusDot, { status: fact.status }),
-      h('span', { className: 'shb-row-main' },
-        h('span', { className: 'shb-row-title' },
-          h('span', { className: 'shb-row-name' }, name),
-          node.id === currentId ? h('span', { className: 'shb-tag', 'data-tone': 'current' }, t('row.current')) : null),
-        h('span', { className: 'shb-row-meta' }, meta)),
-      chip === null ? null : h('span', { className: 'shb-edge-chip', 'data-state': state, title: edgeTip([pair], model, t, now) },
-        state === 'idle' ? null : h('span', { className: 'shb-pulse', 'aria-hidden': true }),
-        h('span', { className: 'shb-chip-text' }, chip))),
-      canOpen ? h('button', { type: 'button', className: 'shb-icon-button shb-row-open', 'aria-label': `${t('row.openAction')}: ${name}`, title: t('row.openAction'), onClick: () => onOpen(node.id) }, h(OpenIcon)) : null)
-      return h('li', { className: depth > 0 ? `shb-branch${last ? ' shb-branch-last' : ''}` : 'shb-root-item' },
-        row,
-        node.children.length > 0
-          ? h('ul', { className: 'shb-kids' }, node.children.map((child, index) => h(TreeRow, {
-            key: `${child.id}:${index}`, node: child, depth: depth + 1, model, t, now, currentId, onSelect, onOpen, last: index === node.children.length - 1,
-          })))
-          : null)
-    }
-
-    function TreeView({ model, scope, rank, t, now, currentId, onSelect, onOpen }) {
-      const { trees, alone } = useMemo(() => buildTree(model, scope, rank), [model, scope, rank])
-      return h('div', { className: 'shb-tree' },
-        trees.length > 0 ? h('div', { className: 'shb-section-label' }, t('section.links')) : null,
-        trees.length > 0 ? h('ul', { className: 'shb-list' }, trees.map(node => h(TreeRow, { key: node.id, node, depth: 0, model, t, now, currentId, onSelect, onOpen }))) : null,
-        alone.length > 0 ? h('div', { className: 'shb-section-label' }, t('section.alone')) : null,
-        alone.length > 0 ? h('ul', { className: 'shb-list' }, alone.map(id => h(TreeRow, { key: id, node: { id, pair: null, children: [], repeat: false }, depth: 0, model, t, now, currentId, onSelect, onOpen }))) : null)
-    }
-
     // ---- the diagram -------------------------------------------------------------
 
     /** The pill naming a session's state. An idle session shows none: calm is the point. */
@@ -1048,7 +918,7 @@ window.__ModuleLoader__.load({
      * uses. The slot owns the position so it can glide; the card owns the
      * entrance, so the two animations never fight over `transform`.
      */
-    function SessionCard({ id, box, index, model, t, now, currentId, focus, dim, onSelect, onOpen, onHover }) {
+    function SessionCard({ id, box, index, model, t, now, currentId, focus, dim, open, onSelect, onOpen, onHover }) {
       const session = model.sessions.get(id)
       const fact = model.facts.get(id)
       const name = sessionName(session, t)
@@ -1070,10 +940,13 @@ window.__ModuleLoader__.load({
         'data-current': id === currentId ? 'true' : undefined,
         'data-dim': dim ? 'true' : undefined,
         'data-focus': focus ? 'true' : undefined,
+        'data-open': open ? 'true' : undefined,
+        'aria-haspopup': 'dialog',
+        'aria-expanded': open ? 'true' : undefined,
         style: { animationDelay: `${Math.min(index, 14) * 28}ms` },
         title: [name, workspace, activity, canOpen ? t('row.open') : null].filter(Boolean).join('\n'),
         'aria-label': t('select', { name }),
-        onClick: () => onSelect(id),
+        onClick: event => onSelect(id, event.currentTarget),
         onDoubleClick: () => { if (canOpen) onOpen(id) },
         onMouseEnter: () => onHover(id),
         onMouseLeave: () => onHover(null),
@@ -1103,7 +976,7 @@ window.__ModuleLoader__.load({
      * The canvas SCROLLS instead of scaling: a card may not shrink below the
      * page's 12px type, so a tall diagram scrolls and the type stays readable.
      */
-    function DiagramView({ model, scope, rank, t, now, currentId, onSelect, onOpen }) {
+    function DiagramView({ model, nodeIds, rank, t, now, currentId, openId, onSelect, onOpen }) {
       const hostRef = useRef(null)
       const [width, setWidth] = useState(360)
       const [hoverId, setHoverId] = useState(null)
@@ -1116,8 +989,6 @@ window.__ModuleLoader__.load({
         observer.observe(element)
         return () => observer.disconnect()
       }, [])
-
-      const nodeIds = useMemo(() => diagramNodes(model.pairs, scope), [model, scope])
 
       // One arrow per pair of sessions; the busier direction sets the flow and
       // the other direction only adds an arrow head at the start.
@@ -1249,6 +1120,7 @@ window.__ModuleLoader__.load({
               currentId,
               focus: id === focus,
               dim: focus !== null && !near.has(id),
+              open: id === openId,
               onSelect,
               onOpen,
               onHover: setHoverId,
@@ -1256,21 +1128,139 @@ window.__ModuleLoader__.load({
         legendEl)
     }
 
-    // ---- detail ------------------------------------------------------------------
+    // ---- the window -------------------------------------------------------------
+
+    /** The window's default width, and the free space kept at the viewport edges. */
+    const POP_WIDTH = 300
+    const POP_MARGIN = 8
+
+    /**
+     * Where the window goes. Under the card that was clicked, else beside it,
+     * else over it. Under is where a popover belongs; beside wins over over
+     * because the side card is a tall, narrow panel — a window tall enough to
+     * carry a session's history rarely fits above or below a card, and covering
+     * the diagram to show one card's details is worse than using the empty space
+     * next to the panel. Whichever way it goes, the window stays wholly inside
+     * the viewport and keeps its card in sight. Pure, so the placement can be
+     * exercised without a browser.
+     */
+    function popoverPlace(anchor, size, viewport, margin = POP_MARGIN) {
+      const gap = 6
+      const low = Math.max(margin, viewport.height - size.height - margin)
+      const high = Math.max(margin, viewport.width - size.width - margin)
+      const clampTop = value => Math.round(Math.min(Math.max(margin, value), low))
+      const centredLeft = Math.round(Math.min(Math.max(margin, anchor.left + anchor.width / 2 - size.width / 2), high))
+      const below = anchor.top + anchor.height + gap
+      if (below + size.height <= viewport.height - margin) return { left: centredLeft, top: Math.round(below) }
+      const leftOf = anchor.left - size.width - gap
+      if (leftOf >= margin) return { left: Math.round(leftOf), top: clampTop(anchor.top) }
+      const rightOf = anchor.left + anchor.width + gap
+      if (rightOf + size.width <= viewport.width - margin) return { left: Math.round(rightOf), top: clampTop(anchor.top) }
+      const above = anchor.top - size.height - gap
+      if (above >= margin) return { left: centredLeft, top: Math.round(above) }
+      return { left: centredLeft, top: clampTop(anchor.top) }
+    }
+
+    /**
+     * A session's card, opened as a small window beside the card that was
+     * clicked — the gesture the Tasks page uses, instead of taking the panel
+     * over with a page of its own.
+     *
+     * The window is portaled to `document.body`, centred under its anchor and
+     * flipped above it when the viewport bottom would clip it. It closes on an
+     * outside mousedown, on Escape, when the document is hidden, when the window
+     * loses focus, and when its anchor leaves the viewport (a pane switch hides
+     * the diagram with `display:none`, which no DOM event reports). It re-places
+     * itself on every render and on scroll, so it stays beside its card when the
+     * diagram re-lays out or the canvas scrolls.
+     */
+    function AnchoredPopover({ anchor, onClose, label, width = POP_WIDTH, children }) {
+      const cardRef = useRef(null)
+      const closeRef = useRef(onClose)
+      closeRef.current = onClose
+      const [pos, setPos] = useState(null)
+      const cardWidth = Math.min(width, Math.max(220, window.innerWidth - 2 * POP_MARGIN))
+
+      const place = useCallback(() => {
+        const card = cardRef.current
+        if (anchor === null || card === null) return
+        const rect = anchor.getBoundingClientRect()
+        const next = popoverPlace(rect, { width: cardWidth, height: card.offsetHeight }, { width: window.innerWidth, height: window.innerHeight })
+        // The same numbers give back the same object: measuring on every render
+        // may not start a render loop.
+        setPos(current => current !== null && current.left === next.left && current.top === next.top ? current : next)
+      }, [anchor, cardWidth])
+      useLayoutEffect(place)
+
+      useEffect(() => {
+        if (anchor === null) {
+          setPos(null)
+          return undefined
+        }
+        const onDown = event => {
+          const card = cardRef.current
+          if (card !== null && card.contains(event.target)) return
+          if (anchor === event.target || anchor.contains(event.target)) return
+          closeRef.current('outside')
+        }
+        const onKeyDown = event => {
+          if (event.key !== 'Escape') return
+          event.preventDefault()
+          closeRef.current('escape')
+        }
+        const onVisibility = () => { if (document.hidden) closeRef.current('hidden') }
+        const onBlur = () => closeRef.current('blur')
+        document.addEventListener('mousedown', onDown, true)
+        document.addEventListener('keydown', onKeyDown, true)
+        document.addEventListener('visibilitychange', onVisibility)
+        window.addEventListener('blur', onBlur)
+        window.addEventListener('resize', place)
+        window.addEventListener('scroll', place, true)
+        let observer
+        if (typeof IntersectionObserver !== 'undefined') {
+          observer = new IntersectionObserver(entries => {
+            for (const entry of entries) if (!entry.isIntersecting) closeRef.current('offscreen')
+          }, { threshold: 0 })
+          observer.observe(anchor)
+        }
+        return () => {
+          document.removeEventListener('mousedown', onDown, true)
+          document.removeEventListener('keydown', onKeyDown, true)
+          document.removeEventListener('visibilitychange', onVisibility)
+          window.removeEventListener('blur', onBlur)
+          window.removeEventListener('resize', place)
+          window.removeEventListener('scroll', place, true)
+          observer?.disconnect()
+        }
+      }, [anchor, place])
+
+      if (anchor === null) return null
+      return createPortal(h('div', {
+        ref: cardRef,
+        role: 'dialog',
+        'aria-label': label,
+        className: 'shb-pop-layer',
+        style: { left: pos?.left ?? -9999, top: pos?.top ?? -9999, width: cardWidth, visibility: pos === null ? 'hidden' : 'visible' },
+      }, children), document.body)
+    }
 
     function Section({ title, children }) {
       return h('section', { className: 'shb-section' }, h('h3', null, title), children)
     }
 
-    function Detail({ id, model, t, now, windowKey, currentId, onSelect, onOpen, onBack }) {
+    /**
+     * What the window says about one session: the head the Tasks popovers use
+     * (a letterspaced uppercase label, the time on the right), the name under
+     * its state dot, a key/value grid, then what it is doing now, the sessions
+     * it is linked to, and its handoff history. Only the middle scrolls: the
+     * head and the one action stay put, so a long history never pushes the way
+     * out of the window.
+     */
+    function PopCard({ id, model, t, now, windowKey, currentId, onSelect, onOpen }) {
       const session = model.sessions.get(id)
       const fact = model.facts.get(id)
-      const backRef = useRef(null)
       const [copied, setCopied] = useState(false)
-      useEffect(() => {
-        setCopied(false)
-        backRef.current?.focus()
-      }, [id])
+      useEffect(() => { setCopied(false) }, [id])
       if (session === undefined || fact === undefined) return null
       const name = sessionName(session, t)
       const workspace = model.workspaces.get(session.workspaceId)
@@ -1291,28 +1281,28 @@ window.__ModuleLoader__.load({
       const history = model.events.filter(event => event.from === id || event.to === id)
       const shown = history.slice(0, HISTORY_LIMIT)
 
-      return h('div', { className: 'shb-detail' },
-        h('div', { className: 'shb-detail-bar' },
-          h('button', { type: 'button', className: 'shb-back', ref: backRef, onClick: onBack }, h(BackIcon), t('detail.back'))),
-        h('div', { className: 'shb-detail-body' },
-          h('div', { className: 'shb-detail-head' },
-            h('span', { className: 'shb-status', 'data-status': fact.status }, h(StatusDot, { status: fact.status }), t(`status.${fact.status}`)),
-            id === currentId ? h('span', { className: 'shb-tag', 'data-tone': 'current' }, t('row.current')) : null),
-          h('h2', { className: 'shb-detail-title' }, name),
-          id === currentId ? null : h('button', { type: 'button', className: 'shb-primary', disabled: !canOpen, title: canOpen ? undefined : t('detail.openDisabled'), onClick: () => onOpen(id) }, h(OpenIcon), t('detail.open')),
-          h('dl', { className: 'shb-facts' },
-            h('dt', null, t('detail.workspace')),
-            h('dd', null, h('span', null, workspaceName(workspace, t)), workspace?.path || session.cwd ? h('span', { className: 'shb-mono shb-faint' }, workspace?.path ?? session.cwd) : null),
-            h('dt', null, t('detail.id')),
-            h('dd', { className: 'shb-id-row' },
-              h('span', { className: 'shb-mono' }, id),
-              h('button', {
-                type: 'button',
-                className: 'shb-link',
-                onClick: () => { void navigator.clipboard?.writeText(id).then(() => setCopied(true), () => {}) },
-              }, h(CopyIcon), copied ? t('detail.copied') : t('detail.copyId'))),
-            updated > 0 ? h('dt', null, t('detail.updated')) : null,
-            updated > 0 ? h('dd', { title: absoluteTime(updated) }, relativeTime(updated, now, t)) : null),
+      return h('div', { className: 'shb-pop' },
+        h('div', { className: 'shb-pop-head' },
+          h('span', null, t('detail.session')),
+          updated > 0 ? h('span', { className: 'shb-pop-when', title: absoluteTime(updated) }, relativeTime(updated, now, t)) : null),
+        h('div', { className: 'shb-pop-title' },
+          h(StatusDot, { status: fact.status }),
+          h('span', { className: 'shb-pop-name', title: name }, name),
+          id === currentId ? h('span', { className: 'shb-tag', 'data-tone': 'current' }, t('row.current')) : null),
+        h('dl', { className: 'shb-facts' },
+          h('dt', null, t('detail.state')),
+          h('dd', null, t(`status.${fact.status}`)),
+          h('dt', null, t('detail.workspace')),
+          h('dd', null, h('span', null, workspaceName(workspace, t)), workspace?.path || session.cwd ? h('span', { className: 'shb-mono shb-faint' }, workspace?.path ?? session.cwd) : null),
+          h('dt', null, t('detail.id')),
+          h('dd', { className: 'shb-id-row' },
+            h('span', { className: 'shb-mono' }, id),
+            h('button', {
+              type: 'button',
+              className: 'shb-link',
+              onClick: () => { void navigator.clipboard?.writeText(id).then(() => setCopied(true), () => {}) },
+            }, h(CopyIcon), copied ? t('detail.copied') : t('detail.copyId')))),
+        h('div', { className: 'shb-pop-body' },
           h(Section, { title: t('detail.now') },
             nowItems.length === 0
               ? h('p', { className: 'shb-faint' }, t('detail.nothingNow'))
@@ -1358,20 +1348,14 @@ window.__ModuleLoader__.load({
                       event.preview ? h('div', { className: 'shb-quote' }, event.preview) : null,
                       event.re && event.kind !== 'message' ? h('div', { className: 'shb-faint shb-clamp' }, t('history.re', { text: event.re })) : null))
                 })),
-                history.length > shown.length ? h('p', { className: 'shb-faint' }, t('detail.historyMore', { count: shown.length })) : null))))
+                history.length > shown.length ? h('p', { className: 'shb-faint' }, t('detail.historyMore', { count: shown.length })) : null))),
+        canOpen
+          ? h('div', { className: 'shb-pop-foot' },
+            h('button', { type: 'button', className: 'shb-pop-primary', onClick: () => onOpen(id) }, h(OpenIcon), t('detail.open')))
+          : null)
     }
 
     // ---- the tab -----------------------------------------------------------------
-
-    /** The saved view. The diagram is the page; the list is the fallback for a
-     *  long tail of sessions. The two spellings shipped before the diagram are
-     *  mapped onto these instead of being dropped. */
-    function readView() {
-      try {
-        const saved = window.localStorage.getItem(VIEW_KEY)
-        return saved === 'list' || saved === 'tree' ? 'list' : 'diagram'
-      } catch { return 'diagram' }
-    }
 
     function makeTab(ctx, t) {
       const openSession = id => {
@@ -1382,13 +1366,8 @@ window.__ModuleLoader__.load({
         const now = useNow()
         const [filter, setFilter] = useState('working')
         const [windowKey, setWindowKey] = useState('week')
-        const [view, setViewState] = useState(readView)
-        const [selectedId, setSelectedId] = useState(null)
+        const [selected, setSelected] = useState(null)
         const [spinning, setSpinning] = useState(false)
-        const setView = next => {
-          setViewState(next)
-          try { window.localStorage.setItem(VIEW_KEY, next) } catch { /* private mode */ }
-        }
         const model = useMemo(() => buildModel(board.data, WINDOWS[windowKey], Date.now()), [board.data, windowKey])
         const rank = useCallback(id => {
           const fact = model.facts.get(id)
@@ -1396,11 +1375,10 @@ window.__ModuleLoader__.load({
         }, [model])
 
         const counts = useMemo(() => {
-          const result = { working: 0, waiting: 0, linked: 0, all: 0 }
+          const result = { working: 0, linked: 0 }
           for (const session of model.sessions.values()) {
             if (!session.known) continue
             const fact = model.facts.get(session.id)
-            if (!session.archived) result.all += 1
             if (fact.busy) result.working += 1
             if (fact.linked) result.linked += 1
           }
@@ -1408,39 +1386,51 @@ window.__ModuleLoader__.load({
           return result
         }, [model, board.data])
 
+        // Two filters, because there are two things to look at: a session at
+        // work, and a handoff in the window. What is neither has nothing to say
+        // here, so there is no third filter that would only list it.
         const scope = useMemo(() => new Set([...model.sessions.values()].filter(session => {
           if (!session.known) return false
           const fact = model.facts.get(session.id)
-          if (filter === 'working') return fact.busy
-          if (filter === 'linked') return fact.linked
-          return !session.archived
+          return filter === 'working' ? fact.busy : fact.linked
         }).map(session => session.id)), [model, filter])
-
-        useEffect(() => {
-          if (selectedId !== null && board.data !== null && !model.sessions.has(selectedId)) setSelectedId(null)
-        }, [model, selectedId, board.data])
+        // Every session in the filter, plus the far end of every handoff that
+        // points into it: exactly what the diagram draws, and so exactly what
+        // the header counts.
+        const nodeIds = useMemo(() => diagramNodes(model.pairs, scope), [model, scope])
 
         const rootRef = useRef(null)
-        const returnTo = useRef(null)
-        const select = useCallback(id => {
-          setSelectedId(current => {
-            if (current === null) returnTo.current = id
-            return id
-          })
+        const selectedRef = useRef(null)
+        selectedRef.current = selected
+        const cardOf = useCallback(id => {
+          const root = rootRef.current
+          if (root === null) return null
+          const safe = String(id).replace(/["\\]/g, '\\$&')
+          try { return root.querySelector(`.shb-dg-slot[data-id="${safe}"] .shb-dg-card`) } catch { return null }
         }, [])
-        const back = useCallback(() => setSelectedId(null), [])
+        // A session named inside the window re-anchors the window to that
+        // session's card when the diagram draws one; otherwise it stays where it
+        // is and only changes what it says.
+        const select = useCallback((id, element) => {
+          const el = element ?? cardOf(id)
+          setSelected(current => el !== null
+            ? { id, el, anchorId: id }
+            : current === null ? null : { id, el: current.el, anchorId: current.anchorId })
+        }, [cardOf])
+        const close = useCallback(reason => {
+          const el = selectedRef.current?.el ?? null
+          setSelected(null)
+          // Escape hands the keyboard back to the card the reader came from; a
+          // click outside belongs to whatever was clicked.
+          if (reason === 'escape' && el !== null && document.contains(el)) el.focus()
+        }, [])
+        // The window lives exactly as long as the card it points at: a filter
+        // that stops drawing that card takes the window with it, instead of
+        // leaving it pinned to nothing.
         useEffect(() => {
-          if (selectedId !== null || returnTo.current === null) return
-          const id = returnTo.current
-          returnTo.current = null
-          const target = [...(rootRef.current?.querySelectorAll('.shb-row, .shb-dg-slot') ?? [])].find(element => element.dataset.id === id)
-          target?.querySelector('button')?.focus()
-        }, [selectedId])
-        const onKeyDown = event => {
-          if (event.key !== 'Escape' || event.defaultPrevented || selectedId === null) return
-          event.preventDefault()
-          back()
-        }
+          if (selected !== null && !nodeIds.includes(selected.anchorId)) setSelected(null)
+        }, [nodeIds, selected])
+
         const firstLoad = board.data === null
         const scan = board.data?.scan
         const windowLabel = t(`window.${windowKey}`)
@@ -1452,10 +1442,7 @@ window.__ModuleLoader__.load({
             h('span', { className: 'shb-title' }, t('title')),
             subject ? h('span', { className: 'shb-sep' }, '·') : null,
             subject ? h('span', { className: 'shb-subject', 'data-tone': counts.waiting > 0 ? 'waiting' : counts.working > 0 ? 'live' : undefined }, subject) : null),
-          firstLoad ? null : h('span', { className: 'shb-count' }, plural(t, 'head.count', counts.all)),
-          h('div', { className: 'shb-switch', role: 'group', 'aria-label': t('view.label') },
-            h('button', { type: 'button', className: 'shb-icon-button', 'aria-pressed': view === 'diagram', 'aria-label': t('view.diagram'), title: t('view.diagram'), onClick: () => setView('diagram') }, h(DiagramIcon)),
-            h('button', { type: 'button', className: 'shb-icon-button', 'aria-pressed': view === 'list', 'aria-label': t('view.list'), title: t('view.list'), onClick: () => setView('list') }, h(ListIcon))),
+          firstLoad ? null : h('span', { className: 'shb-count' }, plural(t, 'head.count', nodeIds.length)),
           h('button', {
             type: 'button',
             className: 'shb-icon-button',
@@ -1468,14 +1455,9 @@ window.__ModuleLoader__.load({
             },
           }, h(RefreshIcon)))
 
-        if (selectedId !== null && model.sessions.has(selectedId)) {
-          return h('div', { className: 'shb-root', ref: rootRef, onKeyDown }, header,
-            h(Detail, { id: selectedId, model, t, now, windowKey, currentId, onSelect: select, onOpen: openSession, onBack: back }))
-        }
-
         const toolbar = h('div', { className: 'shb-toolbar' },
           h('div', { className: 'shb-filters', role: 'group', 'aria-label': t('filter.label') },
-            ['working', 'linked', 'all'].map(value => h('button', {
+            ['working', 'linked'].map(value => h('button', {
               key: value,
               type: 'button',
               className: 'shb-filter',
@@ -1494,21 +1476,19 @@ window.__ModuleLoader__.load({
         // The diagram is the whole panel — its canvas fills the body, and the
         // body itself never scrolls (see `.shb-body[data-view="diagram"]`), so
         // the panel has exactly one scroller and no second scrollbar.
-        const diagramMode = !firstLoad && scope.size > 0 && view === 'diagram'
+        const diagramMode = !firstLoad && nodeIds.length > 0
         let body
         if (firstLoad) {
           body = board.error === null ? h('div', { className: 'shb-empty', role: 'status' }, t('loading')) : null
-        } else if (scope.size === 0) {
+        } else if (!diagramMode) {
           body = h('div', { className: 'shb-empty' },
-            h('p', null, filter === 'working' ? t('empty.working') : filter === 'linked' ? t('empty.linked', { window: windowLabel }) : t('empty.all')),
-            filter === 'linked' || (filter === 'working' && counts.linked === 0) ? h('p', { className: 'shb-empty-hint' }, t('empty.hint')) : null,
-            filter === 'working' && counts.all > 0 ? h('button', { type: 'button', className: 'shb-outline', onClick: () => setFilter('all') }, t('empty.showAll')) : null)
-        } else if (diagramMode) {
-          // The diagram is the page, handoffs or not: a session with no handoff
-          // is still a session at work, and a box of its own says so.
-          body = h(DiagramView, { model, scope, rank, t, now, currentId, onSelect: select, onOpen: openSession })
+            h('p', null, filter === 'working' ? t('empty.working') : t('empty.linked', { window: windowLabel })),
+            filter === 'linked' || counts.linked === 0 ? h('p', { className: 'shb-empty-hint' }, t('empty.hint')) : null,
+            filter === 'working' && counts.linked > 0
+              ? h('button', { type: 'button', className: 'shb-outline', onClick: () => setFilter('linked') }, t('empty.showLinked'))
+              : null)
         } else {
-          body = h(TreeView, { model, scope, rank, t, now, currentId, onSelect: select, onOpen: openSession })
+          body = h(DiagramView, { model, nodeIds, rank, t, now, currentId, openId: selected?.anchorId ?? null, onSelect: select, onOpen: openSession })
         }
 
         return h('div', { className: 'shb-root', ref: rootRef },
@@ -1521,7 +1501,9 @@ window.__ModuleLoader__.load({
             : null,
           scan?.state === 'reading' ? h('div', { className: 'shb-banner', role: 'status' }, t('scan.reading', { done: scan.done, total: scan.total })) : null,
           scan?.state === 'unavailable' ? h('div', { className: 'shb-banner' }, t('scan.unavailable')) : null,
-          h('div', { className: 'shb-body', 'data-view': diagramMode ? 'diagram' : undefined }, body))
+          h('div', { className: 'shb-body', 'data-view': diagramMode ? 'diagram' : undefined }, body),
+          selected === null ? null : h(AnchoredPopover, { anchor: selected.el, onClose: close, label: sessionName(model.sessions.get(selected.id), t) },
+            h(PopCard, { id: selected.id, model, t, now, windowKey, currentId, onSelect: select, onOpen: openSession })))
       }
     }
 
@@ -1549,9 +1531,6 @@ window.__ModuleLoader__.load({
 .shb-subject[data-tone="live"]{color:var(--shb-live)}
 .shb-subject[data-tone="waiting"]{color:var(--dsw-alias-state-warn-label,var(--shb-warn))}
 .shb-count{flex:none;font-family:var(--ds-font-family-code,monospace);font-size:10px;font-variant-numeric:tabular-nums;color:var(--dsw-alias-label-secondary,inherit);white-space:nowrap}
-.shb-switch{flex:none;display:inline-flex;gap:1px;padding:1px;border:1px solid var(--shb-l2);border-radius:6px}
-.shb-switch .shb-icon-button{width:24px;height:22px;border-radius:4px}
-.shb-switch .shb-icon-button[aria-pressed="true"]{background:var(--dsw-alias-interactive-bg-hover,rgba(127,127,127,.12));color:var(--dsw-alias-label-primary,inherit)}
 .shb-icon-button{flex:none;display:inline-flex;align-items:center;justify-content:center;width:28px;height:28px;padding:0;border:0;border-radius:6px;background:transparent;color:var(--dsw-alias-label-secondary,inherit);cursor:pointer}
 .shb-icon-button:hover{background:var(--dsw-alias-interactive-bg-hover,rgba(127,127,127,.1));color:var(--dsw-alias-label-primary,inherit)}
 .shb-icon-button[data-spin="true"] svg{animation:shb-spin .9s linear infinite}
@@ -1574,36 +1553,10 @@ window.__ModuleLoader__.load({
    pinned to the bottom instead of floating under a short diagram. */
 .shb-body[data-view="diagram"]{display:flex;flex-direction:column;overflow:hidden;padding:0}
 
-/* tree: Tasks' tree rows, with the handoff state at the end of the receiving row */
-.shb-tree{padding:0 10px}
-.shb-section-label{margin:10px 8px 2px;font:var(--dsw-font-xxxs-11,400 11px/16px system-ui);color:var(--dsw-alias-label-tertiary,inherit)}
-.shb-list,.shb-kids{list-style:none;margin:0;padding:0}
-.shb-kids{margin-left:11px;padding-left:14px}
-.shb-branch{position:relative}
-.shb-branch::before{content:'';position:absolute;left:-14px;top:0;bottom:0;width:1px;background:var(--shb-l2)}
-.shb-branch-last::before{bottom:auto;height:17px}
-.shb-branch::after{content:'';position:absolute;left:-14px;top:17px;width:10px;height:1px;background:var(--shb-l2)}
-.shb-row{position:relative;display:flex;align-items:center;gap:4px;border-radius:4px}
-.shb-row:hover,.shb-row:focus-within{background:var(--dsw-alias-interactive-bg-hover,rgba(127,127,127,.08))}
-.shb-row[data-current="true"]::before{content:'';position:absolute;left:0;top:5px;bottom:5px;width:2px;border-radius:1px;background:var(--shb-live)}
-.shb-row[data-repeat="true"]{opacity:.62}
-.shb-row-select{flex:1;min-width:0;display:flex;align-items:flex-start;gap:7px;min-height:34px;padding:4px 4px 4px 8px;border:0;background:transparent;text-align:left;cursor:pointer;border-radius:4px}
-.shb-row-select:focus-visible{outline-offset:-2px}
-.shb-row-select>.shb-dot{margin-top:4px}
-.shb-row-select>.shb-edge-chip{align-self:center}
-.shb-row-main{flex:1;min-width:0;display:flex;flex-direction:column}
-.shb-row-title{display:flex;align-items:center;gap:6px;min-width:0;font:var(--dsw-font-xxs-strong-12,600 12px/18px system-ui)}
-.shb-row-name{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.shb-row[data-status="idle"] .shb-row-name,.shb-row[data-status="archived"] .shb-row-name,.shb-row[data-status="missing"] .shb-row-name{font-weight:400}
-.shb-row-meta{font:var(--dsw-font-xxxs-11,400 11px/16px system-ui);color:var(--dsw-alias-label-secondary,inherit);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.shb-row-open{flex:none;width:24px;height:24px;margin-right:4px;opacity:0}
-.shb-row:hover .shb-row-open,.shb-row:focus-within .shb-row-open{opacity:1}
+/* the marks the cards and the window share */
 .shb-tag{flex:none;padding:0 5px;border-radius:4px;border:1px solid var(--shb-l2);font:var(--dsw-font-xxxs-11,400 11px/15px system-ui);font-weight:400;color:var(--dsw-alias-label-secondary,inherit);white-space:nowrap}
 .shb-tag[data-tone="current"]{border-color:color-mix(in srgb,var(--shb-live) 40%,transparent);color:var(--shb-live)}
 .shb-tag[data-status="failed"]{color:var(--dsw-alias-state-error-primary,#d33)}
-.shb-edge-chip{flex:none;display:inline-flex;align-items:center;gap:4px;max-width:46%;padding:0 6px;border:1px solid var(--shb-l2);border-radius:9px;background:var(--dsw-alias-bg-layer-1,transparent);font:var(--dsw-font-xxxs-11,400 11px/16px system-ui);color:var(--dsw-alias-label-secondary,inherit);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.shb-edge-chip[data-state="live"],.shb-edge-chip[data-state="queued"]{color:var(--shb-live);border-color:color-mix(in srgb,var(--shb-live) 40%,transparent)}
-.shb-edge-chip[data-state="waiting"]{color:var(--dsw-alias-state-warn-label,var(--shb-warn));border-color:color-mix(in srgb,var(--shb-warn) 50%,transparent);background:color-mix(in srgb,var(--shb-warn) 9%,var(--dsw-alias-bg-layer-1,transparent))}
 .shb-chip-text{overflow:hidden;text-overflow:ellipsis}
 .shb-pulse{flex:none;width:5px;height:5px;border-radius:50%;background:currentColor;animation:shb-pulse 1.4s ease-in-out infinite}
 
@@ -1669,7 +1622,8 @@ window.__ModuleLoader__.load({
 /* This conversation: the accent edge, the way the Tasks graph marks its root. */
 .shb-dg-card[data-current="true"]{border-color:var(--shb-live);border-width:2px}
 .shb-dg-card[data-dim="true"]{opacity:.42}
-.shb-dg-card[data-focus="true"]{border-color:color-mix(in srgb,var(--shb-live) 55%,var(--shb-l2))}
+.shb-dg-card[data-focus="true"],.shb-dg-card[data-open="true"]{border-color:color-mix(in srgb,var(--shb-live) 55%,var(--shb-l2))}
+.shb-dg-card[data-open="true"]{box-shadow:0 0 0 2px color-mix(in srgb,var(--shb-live) 32%,transparent)}
 
 .shb-dg-top{flex:1;min-height:0;display:flex;flex-direction:column;gap:2px;padding:6px 9px 5px;overflow:hidden;background:color-mix(in srgb,var(--shb-tone,var(--shb-live)) var(--shb-tint,0%),var(--dsw-alias-bg-layer-1,#fff))}
 .shb-dg-head{flex:none;display:flex;align-items:center;gap:6px;height:15px;min-width:0}
@@ -1717,27 +1671,35 @@ window.__ModuleLoader__.load({
 .shb-outline{margin-top:4px;height:26px;padding:0 10px;border:1px solid var(--shb-l2);border-radius:6px;background:transparent;cursor:pointer}
 .shb-outline:hover{background:var(--dsw-alias-interactive-bg-hover,rgba(127,127,127,.08))}
 
-/* detail: drills in over the list */
-.shb-detail{flex:1;min-height:0;display:flex;flex-direction:column}
-.shb-detail-bar{flex:none;display:flex;align-items:center;height:32px;padding:0 6px;border-bottom:1px solid var(--shb-l1)}
-.shb-back{display:inline-flex;align-items:center;gap:4px;height:26px;padding:0 8px 0 4px;border:0;border-radius:6px;background:transparent;color:var(--dsw-alias-label-secondary,inherit);cursor:pointer}
-.shb-back:hover{background:var(--dsw-alias-interactive-bg-hover,rgba(127,127,127,.08));color:var(--dsw-alias-label-primary,inherit)}
-.shb-detail-body{flex:1;min-width:0;min-height:0;overflow-x:hidden;overflow-y:auto;padding:12px 14px 40px;scrollbar-width:thin}
-.shb-detail-head{display:flex;align-items:center;gap:6px;margin-bottom:6px}
-.shb-status{display:inline-flex;align-items:center;gap:5px;padding:0 7px 0 5px;height:20px;border-radius:10px;background:var(--dsw-alias-interactive-bg-hover,rgba(127,127,127,.08));color:var(--dsw-alias-label-secondary,inherit);font:var(--dsw-font-xxxs-11,400 11px/16px system-ui)}
-.shb-status[data-status="working"]{color:var(--shb-live)}
-.shb-status[data-status="waiting"],.shb-status[data-status="asked"]{color:var(--dsw-alias-state-warn-label,var(--shb-warn));background:color-mix(in srgb,var(--shb-warn) 12%,transparent)}
-.shb-detail-title{margin:0 0 10px;font:var(--dsw-font-s-strong-14,600 14px/20px system-ui);overflow-wrap:anywhere}
-.shb-primary{display:inline-flex;align-items:center;gap:5px;height:28px;margin-bottom:12px;padding:0 12px;border:0;border-radius:6px;background:var(--dsw-alias-button-primary-fill,var(--dsw-alias-label-primary,#111));color:var(--dsw-alias-bg-base,#fff)!important;cursor:pointer}
-.shb-primary:hover{opacity:.9}
-.shb-primary:disabled{opacity:.4;cursor:default}
-.shb-facts{display:grid;grid-template-columns:auto 1fr;gap:4px 12px;margin:0}
+/* the window: a session's card, opened beside it — the Tasks popovers' grammar
+   (a letterspaced uppercase head, a glyph-and-name title, a key/value grid, one
+   full-width action). It is portaled to <body>, outside .shb-root, so it
+   carries its own font, box-sizing and the four custom properties the shared
+   rules below read. */
+.shb-pop-layer{--shb-live:var(--dsw-alias-state-business-primary,var(--dsw-alias-brand-primary,#3b82f6));--shb-warn:var(--dsw-alias-state-warn-primary,#d99a06);--shb-l1:var(--dsw-alias-border-l1,rgba(127,127,127,.12));--shb-l2:var(--dsw-alias-border-l2,rgba(127,127,127,.2));position:fixed;z-index:90;box-sizing:border-box;font:var(--dsw-font-xxs-12,400 12px/18px system-ui);color:var(--dsw-alias-label-primary,inherit);-webkit-font-smoothing:antialiased}
+.shb-pop-layer *,.shb-pop-layer *::before,.shb-pop-layer *::after{box-sizing:border-box}
+.shb-pop-layer button{font:inherit;color:inherit}
+.shb-pop-layer :focus-visible{outline:2px solid var(--dsw-alias-interactive-bg-hover-accent,var(--shb-live));outline-offset:-1px}
+.shb-pop{display:flex;flex-direction:column;max-height:min(72vh,420px);padding:10px 12px 0;border:1px solid var(--shb-l2);border-radius:6px;background:var(--dsw-alias-bg-layer-1,#fff);box-shadow:var(--dsw-shadow-lv3,0 12px 32px rgba(0,0,0,.22));animation:shb-pop-in .14s cubic-bezier(.2,.8,.3,1)}
+.shb-pop-head{flex:none;display:flex;align-items:center;justify-content:space-between;gap:8px;font-family:var(--ds-font-family-code,ui-monospace,monospace);font-size:10px;line-height:16px;letter-spacing:.12em;text-transform:uppercase;color:var(--dsw-alias-label-tertiary,inherit)}
+.shb-pop-when{flex:none;letter-spacing:.04em;font-variant-numeric:tabular-nums}
+.shb-pop-title{flex:none;display:flex;align-items:center;gap:6px;min-width:0;margin:4px 0 8px}
+.shb-pop-name{flex:1;min-width:0;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;overflow-wrap:anywhere;font:var(--dsw-font-xxs-strong-12,600 12px/17px system-ui)}
+/* Only the middle scrolls: a long history never pushes the head or the one
+   action out of the window. */
+.shb-pop-body{flex:1;min-width:0;min-height:0;overflow-x:hidden;overflow-y:auto;overscroll-behavior:contain;padding:6px 0;scrollbar-width:thin}
+.shb-pop-foot{flex:none;padding:8px 0 10px;border-top:1px solid var(--shb-l1)}
+.shb-pop .shb-pop-primary{display:flex;align-items:center;justify-content:center;gap:6px;width:100%;height:28px;padding:0 12px;border:0;border-radius:6px;background:var(--dsw-alias-button-primary-fill,var(--dsw-alias-label-primary,#111));color:var(--dsw-alias-bg-base,#fff);cursor:pointer}
+.shb-pop .shb-pop-primary:hover{opacity:.9}
+
+.shb-facts{flex:none;display:grid;grid-template-columns:auto 1fr;gap:3px 10px;margin:0;font:var(--dsw-font-xxxs-11,400 11px/15px system-ui)}
 .shb-facts dt{color:var(--dsw-alias-label-tertiary,inherit)}
-.shb-facts dd{margin:0;min-width:0;display:flex;flex-direction:column}
+.shb-facts dd{margin:0;min-width:0;display:flex;flex-direction:column;color:var(--dsw-alias-label-secondary,inherit)}
 .shb-facts dd.shb-id-row{flex-direction:row;align-items:center;flex-wrap:wrap;gap:6px}
 .shb-link{display:inline-flex;align-items:center;gap:3px;padding:0;border:0;background:transparent;color:var(--dsw-alias-label-secondary,inherit);font:var(--dsw-font-xxxs-11,400 11px/16px system-ui);cursor:pointer}
 .shb-link:hover{color:var(--dsw-alias-label-primary,inherit);text-decoration:underline}
-.shb-section{margin-top:16px}
+.shb-section{margin-top:14px}
+.shb-pop-body>.shb-section:first-child{margin-top:2px}
 .shb-section h3{margin:0 0 6px;font:var(--dsw-font-xxxs-strong-11,600 11px/16px system-ui);color:var(--dsw-alias-label-secondary,inherit)}
 .shb-name{display:inline;max-width:100%;padding:0;border:0;background:transparent;font-weight:600;text-align:left;cursor:pointer;overflow-wrap:anywhere}
 .shb-name:hover{text-decoration:underline;text-underline-offset:2px}
@@ -1772,10 +1734,11 @@ window.__ModuleLoader__.load({
    not as a repaint. Mount-only — the page's own poll never replays it. */
 @keyframes shb-card-in{from{opacity:0;transform:translateY(6px) scale(.965)}to{opacity:1;transform:none}}
 @keyframes shb-bar-sweep{0%{transform:translateX(-100%)}66.6667%,100%{transform:translateX(100%)}}
+@keyframes shb-pop-in{from{opacity:0;transform:translateY(4px) scale(.985)}to{opacity:1;transform:none}}
 /* Motion is decoration everywhere in this page: every state it draws is also
    written in words and colour. */
 @media (prefers-reduced-motion: reduce){
-  .shb-dot svg,.shb-dg-edge,.shb-dg-card,.shb-dg-bar::after,.shb-pulse,.shb-icon-button svg{animation:none!important}
+  .shb-dot svg,.shb-dg-edge,.shb-dg-card,.shb-dg-bar::after,.shb-pulse,.shb-icon-button svg,.shb-pop{animation:none!important}
   .shb-dg-slot,.shb-dg-chip{transition:none!important}
 }
 `
