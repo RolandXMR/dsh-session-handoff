@@ -51,9 +51,6 @@ window.__ModuleLoader__.load({
         'head.count.one': '1 session',
         'head.count.other': '{count} sessions',
         'refresh': 'Refresh',
-        'filter.label': 'Show sessions',
-        'filter.working': 'Working',
-        'filter.linked': 'Linked',
         'window.label': 'Count handoffs from the last',
         'window.day': '24 hours',
         'window.week': '7 days',
@@ -91,6 +88,7 @@ window.__ModuleLoader__.load({
         'short.waiting': 'Waiting',
         'short.asked': 'To answer',
         'short.queued': 'Queued',
+        'short.idle': 'Idle',
         'short.archived': 'Archived',
         'short.missing': 'Deleted',
         'status.queued': 'Message queued',
@@ -99,9 +97,7 @@ window.__ModuleLoader__.load({
         'status.missing': 'Deleted or unavailable',
         'group.ungrouped': 'Ungrouped',
         'empty.working': 'No session is working right now.',
-        'empty.linked': 'No session handed work to another in the last {window}.',
-        'empty.showLinked': 'Show linked sessions',
-        'empty.hint': 'When a session hands a task to another with session_send or session_create, the two are linked here: the sender on top, the sessions it handed work to beneath it.',
+        'empty.hint': 'When a session hands a task to another with session_send or session_create, the two are linked here: the sender on top, the sessions it handed work to beneath it. Sessions that are not working right now are drawn in grey.',
         'scan.reading': 'Reading earlier handoffs ({done} of {total} sessions)…',
         'scan.unavailable': 'Earlier handoffs cannot be read in this DSH version; new ones appear as they happen.',
         'error.load': 'Sessions could not be loaded: {message}',
@@ -164,9 +160,6 @@ window.__ModuleLoader__.load({
         'head.count.one': '1 个会话',
         'head.count.other': '{count} 个会话',
         'refresh': '刷新',
-        'filter.label': '显示会话',
-        'filter.working': '工作中',
-        'filter.linked': '有交接',
         'window.label': '统计最近多久的交接',
         'window.day': '24 小时',
         'window.week': '7 天',
@@ -204,6 +197,7 @@ window.__ModuleLoader__.load({
         'short.waiting': '等待中',
         'short.asked': '待答复',
         'short.queued': '排队中',
+        'short.idle': '空闲',
         'short.archived': '已归档',
         'short.missing': '已删除',
         'status.queued': '消息排队中',
@@ -212,9 +206,7 @@ window.__ModuleLoader__.load({
         'status.missing': '已删除或不可用',
         'group.ungrouped': '未分组',
         'empty.working': '当前没有正在工作的会话。',
-        'empty.linked': '最近 {window}内没有会话把任务交给其他会话。',
-        'empty.showLinked': '显示有交接的会话',
-        'empty.hint': '当一个会话用 session_send 或 session_create 把任务交给另一个会话时，二者会在这里相连：发送方在上，接手任务的会话在它下方。',
+        'empty.hint': '当一个会话用 session_send 或 session_create 把任务交给另一个会话时，二者会在这里相连：发送方在上，接手任务的会话在它下方。当前没有在工作的会话用灰色表示。',
         'scan.reading': '正在读取早先的交接（已读取 {done}/{total} 个会话）…',
         'scan.unavailable': '当前 DSH 版本无法读取早先的交接；新的交接发生时会显示。',
         'error.load': '无法加载会话：{message}',
@@ -553,6 +545,12 @@ window.__ModuleLoader__.load({
      * Levels are ordered by a barycentre sweep (the crossing reduction the
      * Tasks graph uses), and groups with no handoff between them stack in
      * separate bands, biggest first.
+     *
+     * Everything is centred: each band in the canvas, each level in its band,
+     * and each row of a wrapped level in that level. A diagram of four cards
+     * and a diagram of twenty then share the same axis down the middle, which
+     * is what makes the panel read as one picture rather than as a list that
+     * happens to have arrows.
      */
     function layoutDiagram(ids, edges, rank, width) {
       const avail = Math.max(CARD_MIN_W, width - 2 * DG_PAD)
@@ -682,10 +680,16 @@ window.__ModuleLoader__.load({
           const levelW = wide * cardW + (wide - 1) * GAP_X
           const offset = left + (band.w - levelW) / 2
           level.forEach((id, position) => {
-            const col = position % cols
             const row = Math.floor(position / cols)
+            const col = position % cols
+            // A level that wraps leaves a short last row. Centring every row
+            // inside its level is what keeps a wrapped level reading as one
+            // level: the leftover card sits under the middle of the row above
+            // it, instead of hanging off the left edge as a separate column.
+            const inRow = Math.min(cols, level.length - row * cols)
+            const rowW = inRow * cardW + (inRow - 1) * GAP_X
             boxes.set(id, {
-              x: offset + col * (cardW + GAP_X),
+              x: offset + (levelW - rowW) / 2 + col * (cardW + GAP_X),
               y: top + band.tops[levelIndex] + row * (CARD_H + ROW_GAP),
               w: cardW,
               h: CARD_H,
@@ -876,9 +880,14 @@ window.__ModuleLoader__.load({
 
     // ---- the diagram -------------------------------------------------------------
 
-    /** The pill naming a session's state. An idle session shows none: calm is the point. */
+    /**
+     * The pill naming a session's state. Working sessions carry the accent;
+     * idle ones carry grey. The panel draws both — the sessions at work and the
+     * ones a handoff ties to them — so "idle" has to be a word, not only an
+     * absence of colour: a grey box with nothing written on it is a puzzle.
+     */
     function StatusPill({ status, t }) {
-      if (status === 'idle' || status === undefined) return null
+      if (status === undefined) return null
       return h('span', { className: 'shb-dg-pill', 'data-status': status }, t(`short.${status}`))
     }
 
@@ -918,7 +927,7 @@ window.__ModuleLoader__.load({
      * uses. The slot owns the position so it can glide; the card owns the
      * entrance, so the two animations never fight over `transform`.
      */
-    function SessionCard({ id, box, index, model, t, now, currentId, focus, dim, open, onSelect, onOpen, onHover }) {
+    function SessionCard({ id, box, index, model, t, now, currentId, idle, focus, dim, open, onSelect, onOpen, onHover }) {
       const session = model.sessions.get(id)
       const fact = model.facts.get(id)
       const name = sessionName(session, t)
@@ -937,6 +946,9 @@ window.__ModuleLoader__.load({
         type: 'button',
         className: 'shb-dg-card',
         'data-status': fact.status,
+        // Not at work: the other end of a handoff, drawn in grey so the panel
+        // keeps one accent for exactly the sessions that are running.
+        'data-idle': idle ? 'true' : undefined,
         'data-current': id === currentId ? 'true' : undefined,
         'data-dim': dim ? 'true' : undefined,
         'data-focus': focus ? 'true' : undefined,
@@ -976,14 +988,18 @@ window.__ModuleLoader__.load({
      * The canvas SCROLLS instead of scaling: a card may not shrink below the
      * page's 12px type, so a tall diagram scrolls and the type stays readable.
      */
-    function DiagramView({ model, nodeIds, rank, t, now, currentId, openId, onSelect, onOpen }) {
+    function DiagramView({ model, nodeIds, rank, t, now, currentId, openId, controls, onSelect, onOpen }) {
       const hostRef = useRef(null)
       const [width, setWidth] = useState(360)
+      const [hostH, setHostH] = useState(0)
       const [hoverId, setHoverId] = useState(null)
       useLayoutEffect(() => {
         const element = hostRef.current
         if (element === null) return undefined
-        const measure = () => setWidth(element.clientWidth || 360)
+        const measure = () => {
+          setWidth(element.clientWidth || 360)
+          setHostH(element.clientHeight || 0)
+        }
         measure()
         const observer = new ResizeObserver(measure)
         observer.observe(element)
@@ -1064,6 +1080,10 @@ window.__ModuleLoader__.load({
       // scrollbar over a diagram that already fits.
       const canvasW = Math.min(Math.floor(layout.width * scale), width)
       const canvasH = Math.floor(layout.height * scale)
+      // A diagram shorter than the panel sits in the middle of it instead of
+      // hugging the header. The gap is the leftover halved, so a canvas that
+      // already fits can never gain a scrollbar from it.
+      const topGap = hostH > canvasH + 16 ? Math.floor((hostH - canvasH) / 2) : 0
 
       const legendEl = legend.length === 0 ? null : h('div', { className: 'shb-dg-legend' },
         legend.map(item => h('span', { key: item.state },
@@ -1075,7 +1095,7 @@ window.__ModuleLoader__.load({
 
       return h('div', { className: 'shb-dg' },
         h('div', { className: 'shb-dg-scroll', ref: hostRef, role: 'group', 'aria-label': t('dg.label') },
-          h('div', { className: 'shb-dg-sizer', style: { width: canvasW, height: canvasH } },
+          h('div', { className: 'shb-dg-sizer', style: { width: canvasW, height: canvasH, marginTop: topGap } },
           h('div', {
             className: 'shb-dg-inner',
             style: { width: round(layout.width), height: round(layout.height), transform: scale === 1 ? undefined : `scale(${scale})` },
@@ -1120,12 +1140,13 @@ window.__ModuleLoader__.load({
               currentId,
               focus: id === focus,
               dim: focus !== null && !near.has(id),
+              idle: !model.facts.get(id)?.busy,
               open: id === openId,
               onSelect,
               onOpen,
               onHover: setHoverId,
             }))))),
-        legendEl)
+        h('div', { className: 'shb-dg-foot' }, legendEl, controls))
     }
 
     // ---- the window -------------------------------------------------------------
@@ -1364,7 +1385,6 @@ window.__ModuleLoader__.load({
       return function SessionsTab({ currentId, visible }) {
         const board = useBoard(visible !== false)
         const now = useNow()
-        const [filter, setFilter] = useState('working')
         const [windowKey, setWindowKey] = useState('week')
         const [selected, setSelected] = useState(null)
         const [spinning, setSpinning] = useState(false)
@@ -1375,28 +1395,24 @@ window.__ModuleLoader__.load({
         }, [model])
 
         const counts = useMemo(() => {
-          const result = { working: 0, linked: 0 }
+          const result = { working: 0 }
           for (const session of model.sessions.values()) {
             if (!session.known) continue
-            const fact = model.facts.get(session.id)
-            if (fact.busy) result.working += 1
-            if (fact.linked) result.linked += 1
+            if (model.facts.get(session.id).busy) result.working += 1
           }
           result.waiting = board.data?.live?.requests?.length ?? 0
           return result
         }, [model, board.data])
 
-        // Two filters, because there are two things to look at: a session at
-        // work, and a handoff in the window. What is neither has nothing to say
-        // here, so there is no third filter that would only list it.
-        const scope = useMemo(() => new Set([...model.sessions.values()].filter(session => {
-          if (!session.known) return false
-          const fact = model.facts.get(session.id)
-          return filter === 'working' ? fact.busy : fact.linked
-        }).map(session => session.id)), [model, filter])
-        // Every session in the filter, plus the far end of every handoff that
-        // points into it: exactly what the diagram draws, and so exactly what
-        // the header counts.
+        // One panel, so one scope: the sessions at work, plus every session a
+        // handoff ties to one of them. The panel is read top down — who is
+        // working, and what they handed to whom — and a session that is only
+        // the other end of that handoff still belongs in the picture. It is
+        // drawn in grey (see `data-idle`) instead of the working accent, so the
+        // two are told apart at a glance.
+        const scope = useMemo(() => new Set([...model.sessions.values()]
+          .filter(session => session.known && model.facts.get(session.id).busy)
+          .map(session => session.id)), [model])
         const nodeIds = useMemo(() => diagramNodes(model.pairs, scope), [model, scope])
 
         const rootRef = useRef(null)
@@ -1424,8 +1440,9 @@ window.__ModuleLoader__.load({
           // click outside belongs to whatever was clicked.
           if (reason === 'escape' && el !== null && document.contains(el)) el.focus()
         }, [])
-        // The window lives exactly as long as the card it points at: a filter
-        // that stops drawing that card takes the window with it, instead of
+        // The window lives exactly as long as the card it points at: a refresh
+        // that stops drawing that card — the session finished and no handoff
+        // ties it to one still at work — takes the window with it, instead of
         // leaving it pinned to nothing.
         useEffect(() => {
           if (selected !== null && !nodeIds.includes(selected.anchorId)) setSelected(null)
@@ -1442,7 +1459,7 @@ window.__ModuleLoader__.load({
             h('span', { className: 'shb-title' }, t('title')),
             subject ? h('span', { className: 'shb-sep' }, '·') : null,
             subject ? h('span', { className: 'shb-subject', 'data-tone': counts.waiting > 0 ? 'waiting' : counts.working > 0 ? 'live' : undefined }, subject) : null),
-          firstLoad ? null : h('span', { className: 'shb-count' }, plural(t, 'head.count', nodeIds.length)),
+          !firstLoad && nodeIds.length > 0 ? h('span', { className: 'shb-count' }, plural(t, 'head.count', nodeIds.length)) : null,
           h('button', {
             type: 'button',
             className: 'shb-icon-button',
@@ -1455,23 +1472,17 @@ window.__ModuleLoader__.load({
             },
           }, h(RefreshIcon)))
 
-        const toolbar = h('div', { className: 'shb-toolbar' },
-          h('div', { className: 'shb-filters', role: 'group', 'aria-label': t('filter.label') },
-            ['working', 'linked'].map(value => h('button', {
-              key: value,
-              type: 'button',
-              className: 'shb-filter',
-              'aria-pressed': filter === value,
-              onClick: () => setFilter(value),
-            }, t(`filter.${value}`), firstLoad ? null : h('span', { className: 'shb-filter-count' }, counts[value])))),
-          h('div', { className: 'shb-segment', role: 'group', 'aria-label': t('window.label'), title: `${t('window.label')}: ${windowLabel}` },
-            Object.keys(WINDOWS).map(key => h('button', {
-              key,
-              type: 'button',
-              'aria-pressed': windowKey === key,
-              'aria-label': t(`window.${key}`),
-              onClick: () => setWindowKey(key),
-            }, t(`window.${key}.short`)))))
+        // The handoff window is the panel's only control, so it rides in the
+        // diagram's foot strip, level with the legend: no row of chrome above
+        // the graph, and one fewer line between the header and the cards.
+        const windowControl = h('div', { className: 'shb-segment', role: 'group', 'aria-label': t('window.label'), title: `${t('window.label')}: ${windowLabel}` },
+          Object.keys(WINDOWS).map(key => h('button', {
+            key,
+            type: 'button',
+            'aria-pressed': windowKey === key,
+            'aria-label': t(`window.${key}`),
+            onClick: () => setWindowKey(key),
+          }, t(`window.${key}.short`))))
 
         // The diagram is the whole panel — its canvas fills the body, and the
         // body itself never scrolls (see `.shb-body[data-view="diagram"]`), so
@@ -1482,18 +1493,20 @@ window.__ModuleLoader__.load({
           body = board.error === null ? h('div', { className: 'shb-empty', role: 'status' }, t('loading')) : null
         } else if (!diagramMode) {
           body = h('div', { className: 'shb-empty' },
-            h('p', null, filter === 'working' ? t('empty.working') : t('empty.linked', { window: windowLabel })),
-            filter === 'linked' || counts.linked === 0 ? h('p', { className: 'shb-empty-hint' }, t('empty.hint')) : null,
-            filter === 'working' && counts.linked > 0
-              ? h('button', { type: 'button', className: 'shb-outline', onClick: () => setFilter('linked') }, t('empty.showLinked'))
-              : null)
+            h('p', null, t('empty.working')),
+            h('p', { className: 'shb-empty-hint' }, t('empty.hint')))
         } else {
-          body = h(DiagramView, { model, nodeIds, rank, t, now, currentId, openId: selected?.anchorId ?? null, onSelect: select, onOpen: openSession })
+          body = h(DiagramView, {
+            model, nodeIds, rank, t, now, currentId,
+            openId: selected?.anchorId ?? null,
+            controls: windowControl,
+            onSelect: select,
+            onOpen: openSession,
+          })
         }
 
         return h('div', { className: 'shb-root', ref: rootRef },
           header,
-          toolbar,
           board.error !== null
             ? h('div', { className: 'shb-banner', 'data-tone': 'error', role: 'alert' },
               h('span', null, t('error.load', { message: board.error })),
@@ -1535,19 +1548,14 @@ window.__ModuleLoader__.load({
 .shb-icon-button:hover{background:var(--dsw-alias-interactive-bg-hover,rgba(127,127,127,.1));color:var(--dsw-alias-label-primary,inherit)}
 .shb-icon-button[data-spin="true"] svg{animation:shb-spin .9s linear infinite}
 
-/* toolbar: filters and the handoff window */
-.shb-toolbar{flex:none;display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:6px;padding:8px 10px 4px}
-.shb-filters{display:flex;flex-wrap:wrap;gap:2px}
-.shb-filter{display:inline-flex;align-items:center;gap:5px;height:24px;padding:0 8px;border:0;border-radius:12px;background:transparent;color:var(--dsw-alias-label-tertiary,inherit);white-space:nowrap;cursor:pointer}
-.shb-filter:hover{color:var(--dsw-alias-label-secondary,inherit)}
-.shb-filter[aria-pressed="true"]{background:var(--dsw-alias-interactive-bg-hover,rgba(127,127,127,.1));color:var(--dsw-alias-label-primary,inherit)}
-.shb-filter-count{font-size:10px;font-family:var(--ds-font-family-code,monospace);color:var(--dsw-alias-label-tertiary,inherit);font-variant-numeric:tabular-nums}
-.shb-segment{display:inline-flex;gap:1px;padding:1px;border:1px solid var(--shb-l2);border-radius:6px}
+/* the handoff window: the panel's one control, sitting in the diagram's foot
+   strip rather than in a row of its own above the graph */
+.shb-segment{flex:none;display:inline-flex;gap:1px;margin-left:auto;padding:1px;border:1px solid var(--shb-l2);border-radius:6px}
 .shb-segment button{border:0;background:transparent;padding:0 6px;height:20px;border-radius:4px;font:var(--dsw-font-xxxs-11,400 11px/16px system-ui);color:var(--dsw-alias-label-tertiary,inherit);cursor:pointer;white-space:nowrap}
 .shb-segment button[aria-pressed="true"]{background:var(--dsw-alias-interactive-bg-hover,rgba(127,127,127,.12));color:var(--dsw-alias-label-primary,inherit)}
 .shb-banner{flex:none;display:flex;align-items:center;justify-content:space-between;gap:8px;margin:2px 10px 4px;padding:0 2px;color:var(--dsw-alias-label-tertiary,inherit);font:var(--dsw-font-xxxs-11,400 11px/16px system-ui)}
 .shb-banner[data-tone="error"]{padding:6px 8px;border-radius:6px;color:var(--dsw-alias-state-error-primary,#d33);background:color-mix(in srgb,var(--dsw-alias-state-error-primary,#d33) 8%,transparent)}
-.shb-body{flex:1;min-height:0;overflow:auto;overflow-x:hidden;padding:2px 0 40px;scrollbar-width:thin}
+.shb-body{flex:1;min-height:0;display:flex;flex-direction:column;overflow:auto;overflow-x:hidden;padding:2px 0 40px;scrollbar-width:thin}
 /* The diagram IS the panel: its canvas fills the body and the body itself does
    not scroll, so the panel has one scroller (the canvas) and the legend stays
    pinned to the bottom instead of floating under a short diagram. */
@@ -1621,9 +1629,22 @@ window.__ModuleLoader__.load({
 .shb-dg-card[data-status="archived"],.shb-dg-card[data-status="missing"]{--shb-tint:0%;border-style:dashed;opacity:.72}
 /* This conversation: the accent edge, the way the Tasks graph marks its root. */
 .shb-dg-card[data-current="true"]{border-color:var(--shb-live);border-width:2px}
+/* A card that is not at work — the other end of a handoff. A grey wash and a
+   grey name, so the panel keeps its one accent for the sessions that are
+   actually running, and the two kinds of card are told apart at a glance. */
+.shb-dg-card[data-idle="true"]{--shb-tint:9%;--shb-tone:var(--dsw-alias-label-tertiary,#999);border-color:var(--shb-l2)}
+.shb-dg-card[data-idle="true"] .shb-dg-bar{background:color-mix(in srgb,var(--dsw-alias-label-tertiary,#999) 5%,var(--dsw-alias-bg-layer-1,#fff))}
+.shb-dg-card[data-idle="true"] .shb-dg-name{color:var(--dsw-alias-label-secondary,inherit)}
+.shb-dg-card[data-idle="true"] .shb-dg-activity{color:var(--dsw-alias-label-tertiary,inherit)}
+/* Pointing at a grey card may not turn it green: the accent belongs to the
+   sessions that are running. */
+.shb-dg-card[data-idle="true"]:hover{border-color:color-mix(in srgb,var(--dsw-alias-label-tertiary,#999) 45%,var(--shb-l2))}
 .shb-dg-card[data-dim="true"]{opacity:.42}
-.shb-dg-card[data-focus="true"],.shb-dg-card[data-open="true"]{border-color:color-mix(in srgb,var(--shb-live) 55%,var(--shb-l2))}
-.shb-dg-card[data-open="true"]{box-shadow:0 0 0 2px color-mix(in srgb,var(--shb-live) 32%,transparent)}
+/* The marks of "this is the card you are pointing at / reading" follow the
+   card's own tone, so opening the window on a grey card rings it grey instead of
+   claiming it is at work. */
+.shb-dg-card[data-focus="true"],.shb-dg-card[data-open="true"]{border-color:color-mix(in srgb,var(--shb-tone,var(--shb-live)) 55%,var(--shb-l2))}
+.shb-dg-card[data-open="true"]{box-shadow:0 0 0 2px color-mix(in srgb,var(--shb-tone,var(--shb-live)) 32%,transparent)}
 
 .shb-dg-top{flex:1;min-height:0;display:flex;flex-direction:column;gap:2px;padding:6px 9px 5px;overflow:hidden;background:color-mix(in srgb,var(--shb-tone,var(--shb-live)) var(--shb-tint,0%),var(--dsw-alias-bg-layer-1,#fff))}
 .shb-dg-head{flex:none;display:flex;align-items:center;gap:6px;height:15px;min-width:0}
@@ -1637,6 +1658,7 @@ window.__ModuleLoader__.load({
 .shb-dg-pill[data-status="queued"]{color:var(--shb-live);border-color:color-mix(in srgb,var(--shb-live) 35%,transparent);border-style:dashed}
 .shb-dg-pill[data-status="waiting"]{color:var(--dsw-alias-state-warn-label,var(--shb-warn));border-color:color-mix(in srgb,var(--shb-warn) 50%,transparent);background:color-mix(in srgb,var(--shb-warn) 15%,transparent)}
 .shb-dg-pill[data-status="asked"]{color:var(--dsw-alias-state-warn-label,var(--shb-warn));border-color:color-mix(in srgb,var(--shb-warn) 40%,transparent)}
+.shb-dg-pill[data-status="idle"]{color:var(--dsw-alias-label-tertiary,inherit);border-color:var(--shb-l1);background:transparent}
 .shb-dg-pill[data-status="archived"],.shb-dg-pill[data-status="missing"]{color:var(--dsw-alias-label-tertiary,inherit)}
 
 /* The name: two lines, so a long session title stays whole instead of
@@ -1657,7 +1679,11 @@ window.__ModuleLoader__.load({
    shimmer uses. Decoration only — the state word carries the information. */
 .shb-dg-bar[data-running="true"]::after{content:'';position:absolute;top:0;bottom:0;left:0;width:100%;background-image:linear-gradient(90deg,transparent 0%,color-mix(in srgb,var(--shb-live) 20%,transparent) 50%,transparent 100%);transform:translateX(-100%);animation:shb-bar-sweep 1.5s cubic-bezier(.33,0,.67,1) infinite;pointer-events:none}
 
-.shb-dg-legend{flex:none;display:flex;flex-wrap:wrap;gap:2px 12px;padding:6px 12px 8px;border-top:1px solid var(--shb-l1);color:var(--dsw-alias-label-tertiary,inherit);font:var(--dsw-font-xxxs-11,400 11px/16px system-ui)}
+/* The foot strip: what an arrow means on the left, the handoff window on the
+   right. Pinned to the bottom, so the legend and the control stay put while a
+   tall diagram scrolls under them. */
+.shb-dg-foot{flex:none;display:flex;align-items:center;gap:8px;padding:6px 12px 8px;border-top:1px solid var(--shb-l1)}
+.shb-dg-legend{flex:1;min-width:0;display:flex;flex-wrap:wrap;gap:2px 12px;color:var(--dsw-alias-label-tertiary,inherit);font:var(--dsw-font-xxxs-11,400 11px/16px system-ui)}
 .shb-dg-legend span{display:inline-flex;align-items:center;gap:5px;white-space:nowrap}
 .shb-dg-legend svg{overflow:visible}
 .shb-legend-line{fill:none;stroke:var(--dsw-alias-label-tertiary,#888);stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round}
@@ -1665,7 +1691,7 @@ window.__ModuleLoader__.load({
 .shb-legend-line[data-state="waiting"]{stroke:var(--shb-warn);stroke-width:2;stroke-dasharray:4 3}
 
 /* empty and loading */
-.shb-empty{display:flex;flex-direction:column;align-items:center;gap:6px;padding:28px 18px;text-align:center;color:var(--dsw-alias-label-tertiary,inherit)}
+.shb-empty{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;padding:28px 18px;text-align:center;color:var(--dsw-alias-label-tertiary,inherit)}
 .shb-empty p{margin:0}
 .shb-empty-hint{max-width:340px;font:var(--dsw-font-xxxs-11,400 11px/16px system-ui)}
 .shb-outline{margin-top:4px;height:26px;padding:0 10px;border:1px solid var(--shb-l2);border-radius:6px;background:transparent;cursor:pointer}

@@ -1137,14 +1137,14 @@ assert.ok(homedir())
     loop: [['a', 'b'], ['b', 'a']],
     'two roots': [['a', 'b'], ['c', 'd'], ['d', 'e']],
     'skips a level': [['a', 'b'], ['b', 'c'], ['a', 'c']],
-    // The Working filter's usual shape: sessions at work that handed work to
-    // nobody. They used to draw no card at all, which left the panel blank.
+    // The panel's usual shape: sessions at work that handed work to nobody.
+    // They used to draw no card at all, which left the panel blank.
     'no handoffs at all': [],
     // One handoff, and three sessions that share nothing with it.
     'mostly alone': [['a', 'b']],
   }
-  // Sessions that no handoff names still have to be drawn: that is the point of
-  // the Working filter.
+  // Sessions that no handoff names still have to be drawn: the panel asks who
+  // is working, and a session at work with nothing handed over is the answer.
   const namedIds = { 'no handoffs at all': ['a', 'b', 'c', 'd'], 'mostly alone': ['a', 'b', 'c', 'd'] }
   for (const [name, shape] of Object.entries(shapes)) {
     const ids = namedIds[name] ?? [...new Set(shape.flat())]
@@ -1183,6 +1183,22 @@ assert.ok(homedir())
             && left.y < right.y + right.h && right.y < left.y + left.h
           assert.ok(!overlaps, `${name} @${width}: ${boxes[i][0]} and ${boxes[j][0]} overlap`)
         }
+      }
+      // Everything shares the diagram's axis: a band narrower than the canvas,
+      // a level narrower than its band, and the short last row of a wrapped
+      // level all sit centred, so four cards and twenty cards compose the same
+      // way down the middle of the panel.
+      const rows = new Map()
+      for (const [id, box] of boxes) {
+        const row = rows.get(Math.round(box.y)) ?? { min: Infinity, max: -Infinity }
+        row.min = Math.min(row.min, box.x)
+        row.max = Math.max(row.max, box.x + box.w)
+        rows.set(Math.round(box.y), row)
+      }
+      for (const [y, row] of rows) {
+        const centre = (row.min + row.max) / 2
+        assert.ok(Math.abs(centre - layout.width / 2) < 0.6,
+          `${name} @${width}: the row at y=${y} is centred on ${centre}, not on ${layout.width / 2}`)
       }
       const context = { boxes: boxes.map(([, box]) => box) }
       for (const edge of edges) {

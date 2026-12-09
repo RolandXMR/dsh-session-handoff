@@ -127,16 +127,19 @@ The trash keeps the newest 20 deletions and prunes older roots on the next delet
 For the user, the plugin adds a **Sessions** tab to the side card. It sits beside Files, Tasks, and Side chat when [dsh-better-sidebar](https://github.com/omdsh-dev/DSH-better-sidebar) is installed, and in DSH's own right sidebar otherwise. Open it from the side card's **+** menu. It shows two things at a glance: which sessions are working right now, and which session handed work to which.
 
 - **Header.** It shows how many sessions are working, how many questions are waiting for an answer, how many cards are drawn, and Refresh.
-- **Filters.** There are two, because there are two things to look at here.
-  - **Working** (the default) shows sessions that are running, waiting for an answer, owe one, have a message queued, or have handed out work that is still running.
-  - **Linked** shows sessions with a handoff in the chosen time window: 24 h, 7 d, or 30 d.
+- **One panel, no filters.** The card answers one question — who is working, and what they handed to whom — so it draws exactly that and nothing else.
+  - A session at work is a card in the accent: running, waiting for an answer, owing one, with a message queued, or with work it handed out still running.
+  - A session that is only the other end of one of those handoffs still gets a card, drawn grey with an *Idle* pill. It explains the arrow and shows where the work came from or went to, but it is not running, so the accent stays for the sessions that are.
+  - A session that is neither is not drawn at all: an idle session nobody is linked to has nothing to say about who is working.
 - **The diagram.** Every session is a card on a dotted canvas, and every handoff is an arrow between two cards, so `Design Plugin → RL/SFT Data → Merlin Slime Conversion` reads top to bottom.
-  - Every session in the filter is a card, whether or not it ever handed work on: four sessions working on four unrelated things are four cards and no arrows, which is the true picture. A session that is *not* in the filter still keeps its card when a handoff points into the filter, so the arrow can be read from both ends.
+  - A session at work with no handoff at all is still a card: four sessions working on four unrelated things are four cards and no arrows, which is the true picture.
   - A card carries the session's state as a coloured pill, its workspace or *you are here*, its name, the message or question it is carrying, and a bar with what it is doing right now. The bar sweeps while the session works.
-  - A sender sits above the sessions it handed work to. A level of siblings sits side by side. Sessions with no handoff at all share one band at the bottom rather than a band each, so unrelated idle sessions do not fill the panel with gutters.
+  - A sender sits above the sessions it handed work to. A level of siblings sits side by side. Sessions with no handoff at all share one band at the bottom rather than a band each, so unrelated cards do not fill the panel with gutters.
+  - Everything is centred: the bands in the canvas, each level in its band, the short last row of a wrapped level under the middle of the row above it, and a diagram shorter than the panel in the panel itself. A card of six and a card of twenty share the same axis down the middle instead of hugging the left edge.
   - Arrow colour and motion are the handoff's state. Ink at rest, the accent with marching dashes while the receiver works on it, amber and heavier while it waits for an answer. A label appears on a link only when there is something to say, or when the pointer is on one of its ends. The legend lists only the arrow states the diagram actually draws, and disappears when it draws no arrows.
   - An arrow that would pass behind a card is routed around it instead, along the edge of the cards, so every handoff stays traceable from sender to receiver.
   - The layout follows the card's width: two columns when two readable cards fit, a third when the card is dragged wide. Below that the diagram keeps its two columns and scales the whole canvas to the panel rather than collapsing into one tall column of detours.
+  - **The handoff window** — 24 h, 7 d, or 30 d — is the card's only control, so it sits in the strip at the bottom level with the legend rather than in a row of its own above the graph.
   - **The panel never scrolls sideways.** The canvas is fitted to the measured width and floored inside it, the canvas clips itself, and the panel's own scroll container hides horizontal overflow — so the only scrollbar the card ever grows is the vertical one, and the diagram itself is the only thing that scrolls (the legend stays pinned at the bottom).
   - Hover over a session to light up its links and fade the rest; hover over a link's label to see the counts in each direction and when the last handoff happened.
   - This conversation is marked.
