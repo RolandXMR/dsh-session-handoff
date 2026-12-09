@@ -1158,6 +1158,13 @@ assert.ok(homedir())
       // that points into the scope can be read.
       const drawn = geometry.diagramNodes([{ from: 'z', to: 'a', messages: 1, live: [], lastAt: 1 }], new Set(ids))
       assert.deepEqual([...drawn].sort(), ['a', 'b', 'c', 'd', 'z'], 'the far end of a handoff keeps its card')
+      // …unless it is gone: an archived or deleted session keeps its handoff on
+      // record but earns no card, because there is nothing there to open, read,
+      // or find.
+      const kept = geometry.diagramNodes([{ from: 'z', to: 'a', messages: 1, live: [], lastAt: 1 }], new Set(ids), id => id !== 'z')
+      assert.deepEqual([...kept].sort(), ['a', 'b', 'c', 'd'], 'a handoff to a session that is gone draws no ghost card')
+      const pruned = geometry.diagramNodes([], new Set([...ids, 'gone']), id => id !== 'gone')
+      assert.deepEqual([...pruned].sort(), [...ids].sort(), 'nor does an unusable session already in scope')
     }
     for (const width of [360, 460, 760]) {
       const layout = geometry.layoutDiagram(ids, edges, rank, width)

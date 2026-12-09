@@ -555,13 +555,18 @@ window.__ModuleLoader__.load({
      * working on four unrelated things are four cards without arrows, which is
      * the true picture of the panel; drawing only the ends of handoffs left the
      * working panel empty the moment nothing had been handed over.
+     *
+     * `usable` is what keeps a session that no longer exists out of the picture:
+     * a handoff keeps its record after its other end is archived or deleted, and
+     * a card for a session that cannot be opened, read, or found is a ghost. The
+     * arrow goes with it — a line to nothing is worse than no line.
      */
-    function diagramNodes(pairs, scope) {
-      const ids = new Set(scope)
+    function diagramNodes(pairs, scope, usable = () => true) {
+      const ids = new Set([...scope].filter(usable))
       for (const pair of pairs) {
         if (!scope.has(pair.from) && !scope.has(pair.to)) continue
-        ids.add(pair.from)
-        ids.add(pair.to)
+        if (usable(pair.from)) ids.add(pair.from)
+        if (usable(pair.to)) ids.add(pair.to)
       }
       return [...ids]
     }
@@ -981,8 +986,13 @@ window.__ModuleLoader__.load({
       return pairs.length > 0 ? pairs[0].last.preview : ''
     }
 
-    /** The card's bar: what this session is doing with the sessions around it. */
-    function cardActivity(fact, t) {
+    /**
+     * The card's bar: what this session is doing with the sessions around it.
+     * `links` is how many of its handoffs are actually drawn — a handoff whose
+     * other end has been deleted is on record but is not in the picture, and a
+     * count of arrows you cannot see reads as a bug.
+     */
+    function cardActivity(fact, t, links) {
       if (fact.status === 'waiting') return t('card.waits')
       if (fact.status === 'asked') return t('card.asks')
       if (fact.status === 'missing') return t('status.missing')
@@ -991,11 +1001,10 @@ window.__ModuleLoader__.load({
       // still queued is the other half of the same story.
       if ([...fact.liveIn, ...fact.liveOut].some(message => message.state === 'running')) return t('card.works')
       if (fact.liveIn.length > 0 || fact.liveOut.length > 0) return t('card.queued')
-      const count = fact.in.length + fact.out.length
       // A session that handed work to nobody has nothing to say in the bar: the
       // card's body already says it is on no handoff, so the bar keeps only the
       // state dot and the time.
-      return count > 0 ? plural(t, 'card.handoffs', count) : ''
+      return links > 0 ? plural(t, 'card.handoffs', links) : ''
     }
 
     /**
@@ -1006,13 +1015,14 @@ window.__ModuleLoader__.load({
      * uses. The slot owns the position so it can glide; the card owns the
      * entrance, so the two animations never fight over `transform`.
      */
-    function SessionCard({ id, box, index, model, t, now, currentId, idle, unread, focus, dim, open, onSelect, onOpen, onHover }) {
+    function SessionCard({ id, box, index, model, drawn, t, now, currentId, idle, unread, focus, dim, open, onSelect, onOpen, onHover }) {
       const session = model.sessions.get(id)
       const fact = model.facts.get(id)
       const name = sessionName(session, t)
       const workspace = workspaceName(model.workspaces.get(session.workspaceId), t)
       const preview = cardPreview(fact, t)
-      const activity = cardActivity(fact, t)
+      const links = [...fact.in, ...fact.out].filter(pair => drawn.has(pair.from) && drawn.has(pair.to)).length
+      const activity = cardActivity(fact, t, links)
       const canOpen = session.known && !session.archived && id !== currentId
       const lastAt = Math.max(fact.lastHandoff, timeOf(session.updatedAt))
       const time = lastAt > 0 ? relativeTime(lastAt, now, t) : ''
@@ -1175,6 +1185,7 @@ window.__ModuleLoader__.load({
         return map
       }, [routes])
 
+      const drawnIds = useMemo(() => new Set(nodeIds), [nodeIds])
       const order = useMemo(() => [...nodeIds].sort((left, right) => {
         const a = layout.boxes.get(left)
         const b = layout.boxes.get(right)
@@ -1280,6 +1291,7 @@ window.__ModuleLoader__.load({
               index,
               box: layout.boxes.get(id),
               model,
+              drawn: drawnIds,
               t,
               now,
               currentId,
@@ -1563,11 +1575,20 @@ window.__ModuleLoader__.load({
         // The diagram draws the working sessions and their handoff partners,
         // plus any session that finished while the reader was elsewhere: a
         // result that came back is worth a card even when nothing ties it to
-        // the work in flight. Those get no partner expansion of their own, so
-        // a single unread session cannot drag a second graph into the panel.
+        // the work in flight. An unread session gets no partner expansion of its
+        // own, so one cannot drag a second graph into the panel.
+        //
+        // A session that is archived, or that no longer exists at all, gets no
+        // card: its handoff is still on record and still counted, but a box you
+        // cannot open, read, or even find is noise in a picture of what is
+        // happening now.
         const nodeIds = useMemo(() => {
-          const ids = new Set(diagramNodes(model.pairs, scope))
-          for (const id of unreadIds) if (model.sessions.get(id)?.known === true) ids.add(id)
+          const usable = id => {
+            const session = model.sessions.get(id)
+            return session !== undefined && session.known === true && session.archived !== true
+          }
+          const ids = new Set(diagramNodes(model.pairs, scope, usable))
+          for (const id of unreadIds) if (usable(id)) ids.add(id)
           return [...ids]
         }, [model, scope, unreadIds])
 
