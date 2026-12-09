@@ -1094,6 +1094,31 @@ assert.ok(homedir())
   assert.match(result.error, /unloaded/)
 }
 
+// The card's words: both dictionaries carry the same keys, and every key the
+// card asks for by name exists. A key that is defined once renders as the raw
+// key in the other language, which is easy to miss and impossible to notice in
+// the language you are reading.
+{
+  const source = readFileSync(new URL('../client.js', import.meta.url), 'utf8')
+  const start = source.indexOf('const DICT = {')
+  const end = source.indexOf('\n    }', start + 10)
+  assert.ok(start > 0 && end > start, 'the dictionaries are gone')
+  const dictionaries = new Function(`return ${source.slice(start + 'const DICT = '.length, end + '\n    }'.length)}`)()
+  assert.deepEqual(Object.keys(dictionaries.zh).sort(), Object.keys(dictionaries.en).sort(), 'the two languages must carry the same keys')
+  const asked = new Set()
+  for (const match of source.matchAll(/\b(?:t|say)\('([a-z][\w.]*)'/gu)) asked.add(match[1])
+  for (const match of source.matchAll(/\bplural\(t, '([a-z][\w.]*)'/gu)) {
+    asked.add(`${match[1]}.one`)
+    asked.add(`${match[1]}.other`)
+  }
+  for (const language of ['en', 'zh']) {
+    for (const [key, value] of Object.entries(dictionaries[language])) {
+      assert.ok(typeof value === 'string' && value !== '', `${language}.${key} must be a word`)
+    }
+    for (const key of asked) assert.ok(typeof dictionaries[language][key] === 'string', `${language} is missing "${key}"`)
+  }
+}
+
 // The diagram's geometry: cards never overlap, never leave the canvas, and no
 // arrow is drawn across a card. The layout is pure, so it can be pulled out of
 // the browser bundle and exercised here.
