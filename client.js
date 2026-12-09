@@ -89,6 +89,7 @@ window.__ModuleLoader__.load({
         'short.asked': 'To answer',
         'short.queued': 'Queued',
         'short.idle': 'Idle',
+        'short.unread': 'Unread',
         'short.archived': 'Archived',
         'short.missing': 'Deleted',
         'status.queued': 'Message queued',
@@ -198,6 +199,7 @@ window.__ModuleLoader__.load({
         'short.asked': '待答复',
         'short.queued': '排队中',
         'short.idle': '空闲',
+        'short.unread': '未读',
         'short.archived': '已归档',
         'short.missing': '已删除',
         'status.queued': '消息排队中',
@@ -275,6 +277,35 @@ window.__ModuleLoader__.load({
     }
 
     /** Poll the board while the tab is visible and the window is in front. */
+    /**
+     * The sessions that finished while the reader was looking at something
+     * else — exactly the fact the sidebar marks with its blue dot. It lives in
+     * the client's own `uiSession` service (running → stopped, and the session
+     * is not the one on screen), so it is read here rather than from the board:
+     * it is about the reader, not about the work.
+     *
+     * Absent in a shell without that service: every session then reads as read.
+     */
+    function useUnread(ctx) {
+      // Looked up on every render rather than once: the panel can mount before
+      // that service has published, and a poll re-render then picks it up.
+      let source
+      try { source = ctx.get?.('uiSession')?.sessionStatus } catch { source = undefined }
+      const [snapshot, setSnapshot] = useState(() => (source === undefined ? null : source.getSnapshot()))
+      useEffect(() => {
+        if (source === undefined) return undefined
+        setSnapshot(source.getSnapshot())
+        return source.subscribe(() => setSnapshot(source.getSnapshot()))
+      }, [source])
+      return useMemo(() => {
+        const ids = new Set()
+        if (snapshot !== null && snapshot !== undefined) {
+          for (const [id, status] of snapshot) if (status?.completionUnread === true) ids.add(id)
+        }
+        return ids
+      }, [snapshot])
+    }
+
     function useBoard(active) {
       const [state, setState] = useState({ data: null, error: null, loading: true })
       const busy = useRef(false)
@@ -726,34 +757,61 @@ window.__ModuleLoader__.load({
     }
 
     const CROSS_SAMPLES = 14
+    /** How far a connector runs straight out of the sender and into the
+     *  receiver before it curves. The Tasks graph draws its edges the same way,
+     *  and the stub is what makes a line read as a wire plugged into a card
+     *  rather than as a curve that happens to touch it. */
+    const EDGE_STUB = 10
 
     /**
-     * The plain connector: out of the sender's bottom edge and into the
-     * receiver's top edge, straight down when they share a centre and an S when
-     * they do not. Also returns sampled points, so a caller can ask whether the
-     * line would run over a card.
+     * The plain connector: a short straight drop out of the sender's bottom
+     * edge, one S-bend across the gap, and a short straight drop into the
+     * receiver's top edge. Also returns sampled points, so a caller can ask
+     * whether the line would run over a card.
      */
     function straightRoute(from, to) {
       const sx = from.x + from.w / 2
       const sy = from.y + from.h
       const ex = to.x + to.w / 2
       const ey = to.y
-      const k = Math.min(52, Math.max(16, (ey - sy) * 0.5))
+      const span = Math.max(0, ey - sy)
+      const stub = Math.min(EDGE_STUB, span / 3)
+      const dy = Math.max(12, (span - 2 * stub) / 2)
+      const c1 = sy + stub + dy
+      const c2 = ey - stub - dy
       const points = []
       for (let i = 1; i < CROSS_SAMPLES; i++) {
         const t = i / CROSS_SAMPLES
         const u = 1 - t
         points.push([
           u * u * u * sx + 3 * u * u * t * sx + 3 * u * t * t * ex + t * t * t * ex,
-          u * u * u * sy + 3 * u * u * t * (sy + k) + 3 * u * t * t * (ey - k) + t * t * t * ey,
+          u * u * u * (sy + stub) + 3 * u * u * t * c1 + 3 * u * t * t * c2 + t * t * t * (ey - stub),
         ])
       }
       return {
-        d: `M ${round(sx)} ${round(sy)} C ${round(sx)} ${round(sy + k)}, ${round(ex)} ${round(ey - k)}, ${round(ex)} ${round(ey)}`,
+        d: `M ${round(sx)} ${round(sy)} L ${round(sx)} ${round(sy + stub)} C ${round(sx)} ${round(c1)}, ${round(ex)} ${round(c2)}, ${round(ex)} ${round(ey - stub)} L ${round(ex)} ${round(ey)}`,
         mx: (sx + ex) / 2,
-        my: (sy + ey) / 2,
+        my: (sy + stub + ey - stub) / 2,
         points,
       }
+    }
+
+    /**
+     * The open chevron that ends a handoff — two strokes, no fill. A filled
+     * triangle reads as a block sitting on the card; a chevron reads as a
+     * direction, and it takes the line's own colour and weight.
+     *
+     * @param x - the point the line enters the card at.
+     * @param y - the same point's other coordinate.
+     * @param into - true for the head at the receiver (pointing down into it),
+     *   false for the head at the sender (pointing up into it).
+     */
+    function arrowHead(x, y, into = true) {
+      const w = 4
+      const h = 5
+      return into
+        ? `M ${round(x - w)} ${round(y - h)} L ${round(x)} ${round(y)} L ${round(x + w)} ${round(y - h)}`
+        : `M ${round(x - w)} ${round(y + h)} L ${round(x)} ${round(y)} L ${round(x + w)} ${round(y + h)}`
     }
 
     /** Whether a sampled connector would run over a card that is neither of its ends. */
@@ -789,7 +847,7 @@ window.__ModuleLoader__.load({
       const y1 = sy + 11
       const y2 = ey - 11
       return {
-        d: polyline([[sx, sy], [sx, y1], [lane, y1], [lane, y2], [ex, y2], [ex, ey]], 6),
+        d: polyline([[sx, sy], [sx, y1], [lane, y1], [lane, y2], [ex, y2], [ex, ey]], 8),
         mx: (sx + lane) / 2,
         my: y1,
         points: [],
@@ -881,12 +939,33 @@ window.__ModuleLoader__.load({
     // ---- the diagram -------------------------------------------------------------
 
     /**
-     * The pill naming a session's state. Working sessions carry the accent;
-     * idle ones carry grey. The panel draws both — the sessions at work and the
-     * ones a handoff ties to them — so "idle" has to be a word, not only an
-     * absence of colour: a grey box with nothing written on it is a puzzle.
+     * Whether this browser can walk an element along an SVG path. Asked on
+     * first use rather than at load: the check answers false while the page is
+     * still parsing, and the answer is cached once the panel first draws.
      */
-    function StatusPill({ status, t }) {
+    let cometSupport
+    function canWalkPaths() {
+      if (cometSupport === undefined) {
+        try {
+          // `CSS` in this file is our stylesheet, so the platform API is read
+          // off the window by name.
+          const api = typeof window === 'undefined' ? undefined : window.CSS
+          cometSupport = typeof api?.supports === 'function' && api.supports('offset-path', 'path("M 0 0 L 1 1")')
+        } catch { cometSupport = false }
+      }
+      return cometSupport
+    }
+
+    /**
+     * The pill naming a session's state. Working sessions carry the accent,
+     * the other end of a handoff carries grey, and a session that finished
+     * while the reader was looking elsewhere carries the unread colour — the
+     * same fact the sidebar marks with its blue dot. Every one of them is a
+     * word, not only a colour: a grey box with nothing written on it is a
+     * puzzle.
+     */
+    function StatusPill({ status, unread, t }) {
+      if (unread) return h('span', { className: 'shb-dg-pill', 'data-status': 'unread' }, t('short.unread'))
       if (status === undefined) return null
       return h('span', { className: 'shb-dg-pill', 'data-status': status }, t(`short.${status}`))
     }
@@ -927,7 +1006,7 @@ window.__ModuleLoader__.load({
      * uses. The slot owns the position so it can glide; the card owns the
      * entrance, so the two animations never fight over `transform`.
      */
-    function SessionCard({ id, box, index, model, t, now, currentId, idle, focus, dim, open, onSelect, onOpen, onHover }) {
+    function SessionCard({ id, box, index, model, t, now, currentId, idle, unread, focus, dim, open, onSelect, onOpen, onHover }) {
       const session = model.sessions.get(id)
       const fact = model.facts.get(id)
       const name = sessionName(session, t)
@@ -949,6 +1028,9 @@ window.__ModuleLoader__.load({
         // Not at work: the other end of a handoff, drawn in grey so the panel
         // keeps one accent for exactly the sessions that are running.
         'data-idle': idle ? 'true' : undefined,
+        // Finished while the reader was elsewhere: the sidebar's unread dot,
+        // carried into the diagram so a result that came back is not missed.
+        'data-unread': unread ? 'true' : undefined,
         'data-current': id === currentId ? 'true' : undefined,
         'data-dim': dim ? 'true' : undefined,
         'data-focus': focus ? 'true' : undefined,
@@ -967,7 +1049,7 @@ window.__ModuleLoader__.load({
       },
       h('span', { className: 'shb-dg-top' },
         h('span', { className: 'shb-dg-head' },
-          h(StatusPill, { status: fact.status, t }),
+          h(StatusPill, { status: fact.status, unread, t }),
           h('span', { className: 'shb-dg-where', 'data-current': id === currentId ? 'true' : undefined }, id === currentId ? t('card.here') : workspace)),
         h('span', { className: 'shb-dg-name' }, name),
         h('span', { className: 'shb-dg-preview', 'data-empty': preview === '' ? 'true' : undefined }, preview === '' ? t('card.none') : preview)),
@@ -988,7 +1070,7 @@ window.__ModuleLoader__.load({
      * The canvas SCROLLS instead of scaling: a card may not shrink below the
      * page's 12px type, so a tall diagram scrolls and the type stays readable.
      */
-    function DiagramView({ model, nodeIds, rank, t, now, currentId, openId, controls, onSelect, onOpen }) {
+    function DiagramView({ model, nodeIds, unreadIds, rank, t, now, currentId, openId, controls, onSelect, onOpen }) {
       const hostRef = useRef(null)
       const [width, setWidth] = useState(360)
       const [hostH, setHostH] = useState(0)
@@ -1045,17 +1127,53 @@ window.__ModuleLoader__.load({
         // the same side would cross each other, so they take turns between the
         // two slots and read as a bundle instead.
         const used = { left: 0, right: 0 }
+        // The head is drawn as its own stroked chevron rather than as an SVG
+        // marker: a marker scales with the path it is attached to and cannot
+        // carry the line's own weight, and a filled triangle sits on the card
+        // like a block. Both ends of a two-way handoff get one.
+        const finish = (edge, route, from, to) => ({
+          edge,
+          ...route,
+          head: arrowHead(to.x + to.w / 2, to.y, true),
+          tail: edge.both ? arrowHead(from.x + from.w / 2, from.y + from.h, false) : null,
+        })
         return edges.map(edge => {
           const from = layout.boxes.get(edge.src)
           const to = layout.boxes.get(edge.dst)
           if (from === undefined || to === undefined) return null
-          if (!needsRouting(from, to, context)) return { edge, ...straightRoute(from, to) }
+          if (!needsRouting(from, to, context)) return finish(edge, straightRoute(from, to), from, to)
           const side = to.x + to.w / 2 >= from.x + from.w / 2 ? 'right' : 'left'
           const slot = used[side]++ % 2
           const lane = side === 'right' ? maxX + LANE_INSET + slot * LANE_PITCH : minX - LANE_INSET - slot * LANE_PITCH
-          return { edge, ...routedRoute(from, to, lane) }
+          return finish(edge, routedRoute(from, to, lane), from, to)
         }).filter(Boolean)
       }, [edges, layout])
+
+      /**
+       * Where each handoff's label sits. Two handoffs out of one card put their
+       * labels at almost the same point, and a label laid over another label is
+       * worse than no label at all: each one that collides steps down until it
+       * clears what is already placed. The step is smaller than the gap between
+       * two rows, so a label never lands on a card.
+       */
+      const labels = useMemo(() => {
+        const widths = { waiting: 104, live: 82, queued: 66, idle: 64 }
+        const placed = []
+        const map = new Map()
+        for (const route of routes) {
+          const width = widths[route.edge.state] ?? 70
+          let x = route.mx
+          let y = route.my
+          for (let guard = 0; guard < 6; guard++) {
+            const clash = placed.some(item => Math.abs(item.x - x) < (item.w + width) / 2 && Math.abs(item.y - y) < 19)
+            if (!clash) break
+            y += 19
+          }
+          placed.push({ x, y, w: width })
+          map.set(route.edge.key, { x, y })
+        }
+        return map
+      }, [routes])
 
       const order = useMemo(() => [...nodeIds].sort((left, right) => {
         const a = layout.boxes.get(left)
@@ -1101,29 +1219,56 @@ window.__ModuleLoader__.load({
             style: { width: round(layout.width), height: round(layout.height), transform: scale === 1 ? undefined : `scale(${scale})` },
           },
             h('svg', { className: 'shb-dg-edges', width: round(layout.width), height: round(layout.height), 'aria-hidden': true },
-              h('defs', null, ['idle', 'live', 'queued', 'waiting'].map(state => h('marker', {
-                key: state, id: `shb-arrow-${state}`, viewBox: '0 0 10 10', refX: 9, refY: 5, markerWidth: 7, markerHeight: 7, orient: 'auto-start-reverse', markerUnits: 'userSpaceOnUse',
-              }, h('path', { d: 'M0 0 L10 5 L0 10 z', className: 'shb-arrow', 'data-state': state })))),
-              routes.map(route => h('path', {
-                key: route.edge.key,
-                d: route.d,
-                className: 'shb-dg-edge',
-                'data-state': route.edge.state,
+              routes.map(route => {
+                const dim = focus !== null && !touching(route.edge) ? 'true' : undefined
+                return [
+                  h('path', {
+                    key: route.edge.key,
+                    d: route.d,
+                    className: 'shb-dg-edge',
+                    'data-state': route.edge.state,
+                    'data-dim': dim,
+                  }),
+                  h('path', {
+                    key: `${route.edge.key}·in`,
+                    d: route.head,
+                    className: 'shb-dg-head',
+                    'data-state': route.edge.state,
+                    'data-dim': dim,
+                  }),
+                  route.tail === null ? null : h('path', {
+                    key: `${route.edge.key}·out`,
+                    d: route.tail,
+                    className: 'shb-dg-head',
+                    'data-state': route.edge.state,
+                    'data-dim': dim,
+                  }),
+                ]
+              })),
+            // A live handoff carries a packet along its wire: one dot, walking
+            // from sender to receiver. CSS walks it (`offset-path`), so the
+            // motion rides the compositor instead of re-rendering the graph.
+            canWalkPaths() ? routes.map((route, index) => route.edge.state === 'live'
+              ? h('span', {
+                key: `comet·${route.edge.key}`,
+                className: 'shb-dg-comet',
+                'aria-hidden': true,
                 'data-dim': focus !== null && !touching(route.edge) ? 'true' : undefined,
-                markerEnd: `url(#shb-arrow-${route.edge.state})`,
-                markerStart: route.edge.both ? `url(#shb-arrow-${route.edge.state})` : undefined,
-              }))),
+                style: { offsetPath: `path("${route.d}")`, animationDelay: `${(index * 0.37) % 1.6}s` },
+              })
+              : null) : null,
             routes.map(route => {
               // A handoff at rest says nothing that its card does not already
               // say; it only speaks when the reader points at one of its ends.
               if (route.edge.state === 'idle' && !touching(route.edge)) return null
               const messages = route.edge.pairs.reduce((sum, pair) => sum + pair.messages, 0)
+              const at = labels.get(route.edge.key) ?? { x: route.mx, y: route.my }
               return h('span', {
                 key: route.edge.key,
                 className: 'shb-dg-chip',
                 'data-state': route.edge.state,
                 'data-dim': focus !== null && !touching(route.edge) ? 'true' : undefined,
-                style: { left: round(route.mx), top: round(route.my) },
+                style: { left: round(at.x), top: round(at.y) },
                 title: edgeTip(route.edge.pairs, model, t, now),
               },
               route.edge.state === 'idle' ? null : h('span', { className: 'shb-pulse', 'aria-hidden': true }),
@@ -1140,7 +1285,8 @@ window.__ModuleLoader__.load({
               currentId,
               focus: id === focus,
               dim: focus !== null && !near.has(id),
-              idle: !model.facts.get(id)?.busy,
+              idle: !model.facts.get(id)?.busy && !unreadIds.has(id),
+      unread: unreadIds.has(id),
               open: id === openId,
               onSelect,
               onOpen,
@@ -1384,6 +1530,7 @@ window.__ModuleLoader__.load({
       }
       return function SessionsTab({ currentId, visible }) {
         const board = useBoard(visible !== false)
+        const unreadIds = useUnread(ctx)
         const now = useNow()
         const [windowKey, setWindowKey] = useState('week')
         const [selected, setSelected] = useState(null)
@@ -1413,7 +1560,16 @@ window.__ModuleLoader__.load({
         const scope = useMemo(() => new Set([...model.sessions.values()]
           .filter(session => session.known && model.facts.get(session.id).busy)
           .map(session => session.id)), [model])
-        const nodeIds = useMemo(() => diagramNodes(model.pairs, scope), [model, scope])
+        // The diagram draws the working sessions and their handoff partners,
+        // plus any session that finished while the reader was elsewhere: a
+        // result that came back is worth a card even when nothing ties it to
+        // the work in flight. Those get no partner expansion of their own, so
+        // a single unread session cannot drag a second graph into the panel.
+        const nodeIds = useMemo(() => {
+          const ids = new Set(diagramNodes(model.pairs, scope))
+          for (const id of unreadIds) if (model.sessions.get(id)?.known === true) ids.add(id)
+          return [...ids]
+        }, [model, scope, unreadIds])
 
         const rootRef = useRef(null)
         const selectedRef = useRef(null)
@@ -1497,7 +1653,7 @@ window.__ModuleLoader__.load({
             h('p', { className: 'shb-empty-hint' }, t('empty.hint')))
         } else {
           body = h(DiagramView, {
-            model, nodeIds, rank, t, now, currentId,
+            model, nodeIds, unreadIds, rank, t, now, currentId,
             openId: selected?.anchorId ?? null,
             controls: windowControl,
             onSelect: select,
@@ -1526,7 +1682,7 @@ window.__ModuleLoader__.load({
     // only for a handoff that waits for an answer.
 
     const CSS = `
-.shb-root{--shb-live:var(--dsw-alias-state-business-primary,var(--dsw-alias-brand-primary,#3b82f6));--shb-warn:var(--dsw-alias-state-warn-primary,#d99a06);--shb-l1:var(--dsw-alias-border-l1,rgba(127,127,127,.12));--shb-l2:var(--dsw-alias-border-l2,rgba(127,127,127,.2));flex:1;min-width:0;min-height:0;height:100%;display:flex;flex-direction:column;overflow:hidden;color:var(--dsw-alias-label-primary,inherit);font:var(--dsw-font-xxs-12,400 12px/18px system-ui);-webkit-font-smoothing:antialiased;container-type:inline-size;container-name:shb}
+.shb-root{--shb-live:var(--dsw-alias-state-business-primary,var(--dsw-alias-brand-primary,#3b82f6));--shb-warn:var(--dsw-alias-state-warn-primary,#d99a06);--shb-done:var(--dsw-alias-state-done-primary,var(--dsw-alias-button-info-fill,#5b6cff));--shb-l1:var(--dsw-alias-border-l1,rgba(127,127,127,.12));--shb-l2:var(--dsw-alias-border-l2,rgba(127,127,127,.2));flex:1;min-width:0;min-height:0;height:100%;display:flex;flex-direction:column;overflow:hidden;color:var(--dsw-alias-label-primary,inherit);font:var(--dsw-font-xxs-12,400 12px/18px system-ui);-webkit-font-smoothing:antialiased;container-type:inline-size;container-name:shb}
 .shb-root *,.shb-root *::before,.shb-root *::after{box-sizing:border-box}
 .shb-root button{font:inherit;color:inherit}
 .shb-root :focus-visible{outline:2px solid var(--dsw-alias-interactive-bg-hover-accent,var(--shb-live));outline-offset:-1px}
@@ -1597,24 +1753,34 @@ window.__ModuleLoader__.load({
 .shb-dg-inner{position:absolute;top:0;left:0;transform-origin:0 0;overflow:hidden}
 .shb-dg-edges{position:absolute;top:0;left:0;overflow:visible;pointer-events:none}
 
-/* A connector leaves the sender's bottom edge and enters the receiver's top
-   edge: ink at rest, the accent while the receiver works on it, amber — wider,
-   so it reads through the dashed ink of everything else — while it waits for
-   an answer. Dashes march along the live states because motion says "in
-   flight" faster than any label. */
-.shb-dg-edge{fill:none;stroke:var(--dsw-alias-label-tertiary,#888);stroke-width:1.5;stroke-linecap:round;transition:opacity .18s ease,d .3s cubic-bezier(.2,.9,.25,1)}
-.shb-dg-edge[data-state="live"]{stroke:var(--shb-live);stroke-dasharray:6 5;animation:shb-flow 1s linear infinite}
-.shb-dg-edge[data-state="queued"]{stroke:var(--shb-live);stroke-dasharray:2 5}
-.shb-dg-edge[data-state="waiting"]{stroke:var(--shb-warn);stroke-width:2;stroke-dasharray:7 4;animation:shb-flow 1.5s linear infinite}
-.shb-dg-edge[data-dim="true"],.shb-dg-chip[data-dim="true"]{opacity:.25}
-.shb-arrow{fill:var(--dsw-alias-label-tertiary,#888)}
-.shb-arrow[data-state="live"],.shb-arrow[data-state="queued"]{fill:var(--shb-live)}
-.shb-arrow[data-state="waiting"]{fill:var(--shb-warn)}
+/* The wire: a short straight drop out of the sender, one S across the gap, a
+   short straight drop into the receiver, and an open chevron where it lands.
+   The four states are told apart by WEIGHT AND MOTION, not only by colour, so
+   the diagram still reads in a screenshot and for a colour-blind reader:
+
+     at rest   hairline ink, no motion — a handoff that happened and stopped.
+     queued    the same ink, dotted: a message sitting in someone's inbox.
+     live      accent, heavier, with one dot walking the wire sender →
+               receiver: work is in flight right now.
+     waiting   amber, dotted, and the dots march BACKWARDS: the answer is
+               what has to come back. */
+.shb-dg-edge{fill:none;stroke:color-mix(in srgb,var(--dsw-alias-label-tertiary,#888) 75%,transparent);stroke-width:1.5;stroke-linecap:round;transition:opacity .18s ease,d .3s cubic-bezier(.2,.9,.25,1)}
+.shb-dg-head{fill:none;stroke:color-mix(in srgb,var(--dsw-alias-label-tertiary,#888) 75%,transparent);stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round;transition:opacity .18s ease}
+.shb-dg-edge[data-state="queued"]{stroke-dasharray:1.5 4.5}
+.shb-dg-edge[data-state="live"]{stroke:var(--shb-live);stroke-width:2}
+.shb-dg-head[data-state="live"]{stroke:var(--shb-live);stroke-width:2}
+.shb-dg-edge[data-state="waiting"]{stroke:var(--shb-warn);stroke-width:2;stroke-dasharray:2 6;animation:shb-flow-back 1.5s linear infinite}
+.shb-dg-head[data-state="waiting"]{stroke:var(--shb-warn);stroke-width:2}
+.shb-dg-edge[data-dim="true"],.shb-dg-head[data-dim="true"],.shb-dg-chip[data-dim="true"],.shb-dg-comet[data-dim="true"]{opacity:.25}
+
+/* The packet on a live wire. It walks the path itself (offset-path), so the
+   motion is composited and the graph never re-renders to animate it. */
+.shb-dg-comet{position:absolute;top:0;left:0;width:6px;height:6px;border-radius:50%;background:var(--shb-live);box-shadow:0 0 0 3px color-mix(in srgb,var(--shb-live) 24%,transparent);offset-rotate:0deg;animation:shb-comet 1.9s cubic-bezier(.45,.05,.55,.95) infinite;pointer-events:none}
 
 /* The state chip on a link. It sits ON the curve, so it is painted like the
    cards (layer-1 fill) and rides above the arrows. */
 .shb-dg-chip{position:absolute;z-index:2;display:inline-flex;align-items:center;gap:4px;max-width:160px;height:17px;padding:0 6px;transform:translate(-50%,-50%);border:1px solid var(--shb-l2);border-radius:9px;background:var(--dsw-alias-bg-layer-1,#fff);font:var(--dsw-font-xxxs-11,400 11px/15px system-ui);color:var(--dsw-alias-label-secondary,inherit);white-space:nowrap;overflow:hidden;cursor:default;transition:left .3s cubic-bezier(.2,.9,.25,1),top .3s cubic-bezier(.2,.9,.25,1),opacity .18s ease}
-.shb-dg-chip[data-state="live"],.shb-dg-chip[data-state="queued"]{color:var(--shb-live);border-color:color-mix(in srgb,var(--shb-live) 42%,transparent)}
+.shb-dg-chip[data-state="live"]{color:var(--shb-live);border-color:color-mix(in srgb,var(--shb-live) 42%,transparent)}
 .shb-dg-chip[data-state="waiting"]{color:var(--dsw-alias-state-warn-label,var(--shb-warn));border-color:color-mix(in srgb,var(--shb-warn) 55%,transparent);background:color-mix(in srgb,var(--shb-warn) 12%,var(--dsw-alias-bg-layer-1,#fff))}
 
 /* ── the session card ─────────────────────────────────────────────────── */
@@ -1636,6 +1802,13 @@ window.__ModuleLoader__.load({
 .shb-dg-card[data-idle="true"] .shb-dg-bar{background:color-mix(in srgb,var(--dsw-alias-label-tertiary,#999) 5%,var(--dsw-alias-bg-layer-1,#fff))}
 .shb-dg-card[data-idle="true"] .shb-dg-name{color:var(--dsw-alias-label-secondary,inherit)}
 .shb-dg-card[data-idle="true"] .shb-dg-activity{color:var(--dsw-alias-label-tertiary,inherit)}
+/* A session that finished while the reader was elsewhere. It is not at work, so
+   it must not wear the working accent, and it is news, so it must not fade into
+   the grey either: it takes the app's own "done" colour — the one the sidebar's
+   unread dot uses — as a wash, a pill and a bar line. */
+.shb-dg-card[data-unread="true"]{--shb-tint:8%;--shb-tone:var(--shb-done);border-color:color-mix(in srgb,var(--shb-done) 40%,transparent)}
+.shb-dg-card[data-unread="true"] .shb-dg-bar{background:color-mix(in srgb,var(--shb-done) 4%,var(--dsw-alias-bg-layer-1,#fff))}
+.shb-dg-card[data-unread="true"] .shb-dg-activity{color:var(--shb-done)}
 /* Pointing at a grey card may not turn it green: the accent belongs to the
    sessions that are running. */
 .shb-dg-card[data-idle="true"]:hover{border-color:color-mix(in srgb,var(--dsw-alias-label-tertiary,#999) 45%,var(--shb-l2))}
@@ -1659,6 +1832,7 @@ window.__ModuleLoader__.load({
 .shb-dg-pill[data-status="waiting"]{color:var(--dsw-alias-state-warn-label,var(--shb-warn));border-color:color-mix(in srgb,var(--shb-warn) 50%,transparent);background:color-mix(in srgb,var(--shb-warn) 15%,transparent)}
 .shb-dg-pill[data-status="asked"]{color:var(--dsw-alias-state-warn-label,var(--shb-warn));border-color:color-mix(in srgb,var(--shb-warn) 40%,transparent)}
 .shb-dg-pill[data-status="idle"]{color:var(--dsw-alias-label-tertiary,inherit);border-color:var(--shb-l1);background:transparent}
+.shb-dg-pill[data-status="unread"]{color:var(--shb-done);border-color:color-mix(in srgb,var(--shb-done) 42%,transparent);background:color-mix(in srgb,var(--shb-done) 12%,transparent)}
 .shb-dg-pill[data-status="archived"],.shb-dg-pill[data-status="missing"]{color:var(--dsw-alias-label-tertiary,inherit)}
 
 /* The name: two lines, so a long session title stays whole instead of
@@ -1754,6 +1928,8 @@ window.__ModuleLoader__.load({
 
 @keyframes shb-spin{to{transform:rotate(360deg)}}
 @keyframes shb-flow{to{stroke-dashoffset:-11}}
+@keyframes shb-flow-back{to{stroke-dashoffset:8}}
+@keyframes shb-comet{0%{offset-distance:0%;opacity:0}8%{opacity:1}88%{opacity:1}100%{offset-distance:100%;opacity:0}}
 @keyframes shb-pulse{0%,100%{opacity:1}50%{opacity:.35}}
 /* A card ARRIVES: a small rise and scale-up with a slight overshoot, staggered
    by the graph's inline delay, so a card that a poll adds reads as motion and
@@ -1765,6 +1941,7 @@ window.__ModuleLoader__.load({
    written in words and colour. */
 @media (prefers-reduced-motion: reduce){
   .shb-dot svg,.shb-dg-edge,.shb-dg-card,.shb-dg-bar::after,.shb-pulse,.shb-icon-button svg,.shb-pop{animation:none!important}
+  .shb-dg-comet{display:none}
   .shb-dg-slot,.shb-dg-chip{transition:none!important}
 }
 `

@@ -130,13 +130,19 @@ For the user, the plugin adds a **Sessions** tab to the side card. It sits besid
 - **One panel, no filters.** The card answers one question — who is working, and what they handed to whom — so it draws exactly that and nothing else.
   - A session at work is a card in the accent: running, waiting for an answer, owing one, with a message queued, or with work it handed out still running.
   - A session that is only the other end of one of those handoffs still gets a card, drawn grey with an *Idle* pill. It explains the arrow and shows where the work came from or went to, but it is not running, so the accent stays for the sessions that are.
-  - A session that is neither is not drawn at all: an idle session nobody is linked to has nothing to say about who is working.
+  - A session that finished while the reader was looking at something else is drawn in the app's own *done* colour, the one the sidebar marks its unread dot with, so a result that came back is not missed. Opening it clears the mark, exactly as opening it from the sidebar does.
+  - A session that is none of these is not drawn at all: an idle session nobody is linked to has nothing to say about who is working.
 - **The diagram.** Every session is a card on a dotted canvas, and every handoff is an arrow between two cards, so `Design Plugin → RL/SFT Data → Merlin Slime Conversion` reads top to bottom.
   - A session at work with no handoff at all is still a card: four sessions working on four unrelated things are four cards and no arrows, which is the true picture.
   - A card carries the session's state as a coloured pill, its workspace or *you are here*, its name, the message or question it is carrying, and a bar with what it is doing right now. The bar sweeps while the session works.
   - A sender sits above the sessions it handed work to. A level of siblings sits side by side. Sessions with no handoff at all share one band at the bottom rather than a band each, so unrelated cards do not fill the panel with gutters.
   - Everything is centred: the bands in the canvas, each level in its band, the short last row of a wrapped level under the middle of the row above it, and a diagram shorter than the panel in the panel itself. A card of six and a card of twenty share the same axis down the middle instead of hugging the left edge.
-  - Arrow colour and motion are the handoff's state. Ink at rest, the accent with marching dashes while the receiver works on it, amber and heavier while it waits for an answer. A label appears on a link only when there is something to say, or when the pointer is on one of its ends. The legend lists only the arrow states the diagram actually draws, and disappears when it draws no arrows.
+  - A handoff is a wire plugged into two cards: it drops straight out of the sender, bends once, and drops straight into the receiver, ending in an open chevron instead of a filled arrowhead. Four states, told apart by weight and motion as well as colour, so the diagram still reads in a screenshot:
+    - **at rest** — a hairline of ink, no motion: a handoff that happened and stopped.
+    - **queued** — the same ink, dotted: a message sitting in someone's inbox.
+    - **live** — the accent, heavier, with one dot walking the wire from sender to receiver: work is in flight right now.
+    - **waiting** — amber, dotted, and the dots march *backwards*: the answer is what has to come back.
+  - A label appears on a link only when there is something to say, or when the pointer is on one of its ends; two labels that would land on each other step apart instead of being written over. The legend lists only the states the diagram actually draws, and disappears when it draws no arrows.
   - An arrow that would pass behind a card is routed around it instead, along the edge of the cards, so every handoff stays traceable from sender to receiver.
   - The layout follows the card's width: two columns when two readable cards fit, a third when the card is dragged wide. Below that the diagram keeps its two columns and scales the whole canvas to the panel rather than collapsing into one tall column of detours.
   - **The handoff window** — 24 h, 7 d, or 30 d — is the card's only control, so it sits in the strip at the bottom level with the legend rather than in a row of its own above the graph.

@@ -1128,7 +1128,7 @@ assert.ok(homedir())
   const end = source.indexOf('    // ---- icons')
   assert.ok(start > 0 && end > start, 'the diagram geometry section is gone')
   const geometry = new Function(`${source.slice(start, end)};
-    return { layoutDiagram, diagramNodes, straightRoute, runsOverCard, needsRouting }`)()
+    return { layoutDiagram, diagramNodes, straightRoute, runsOverCard, needsRouting, arrowHead, EDGE_STUB }`)()
   const order = ['a', 'b', 'c', 'd', 'e', 'f']
   const rank = id => order.indexOf(id)
   const shapes = {
@@ -1216,6 +1216,34 @@ assert.ok(homedir())
       }
     }
   }
+}
+
+// The shape of one handoff: a straight drop out of the sender, one bend, a
+// straight drop into the receiver, and an OPEN chevron where it lands. A filled
+// triangle sits on a card like a block; a chevron reads as a direction and takes
+// the line's own colour and weight.
+{
+  const source = readFileSync(new URL('../client.js', import.meta.url), 'utf8')
+  const start = source.indexOf('    // ---- diagram geometry')
+  const end = source.indexOf('    // ---- icons')
+  const geometry = new Function(`${source.slice(start, end)};
+    return { straightRoute, arrowHead, EDGE_STUB }`)()
+  const from = { x: 10, y: 20, w: 100, h: 115 }
+  const to = { x: 160, y: 300, w: 100, h: 115 }
+  const route = geometry.straightRoute(from, to)
+  // Card centres: 60 and 210. Bottom edge 135, top edge 300.
+  assert.ok(route.d.startsWith('M 60 135 L 60 '), `the wire drops out of the sender: ${route.d}`)
+  assert.ok(route.d.endsWith(' L 210 300'), `the wire enters the receiver straight down: ${route.d}`)
+  assert.match(route.d, / C /u, 'one bend in between')
+  assert.equal(geometry.EDGE_STUB, 10)
+  // Sampled points stay inside the two ends' navel line, so the "would this run
+  // over a card" test still works on the curved form.
+  assert.ok(route.points.length > 8 && route.points.every(([, y]) => y > 135 && y < 300))
+  // The head: two strokes, five pixels tall, four wide, pointing into the card.
+  const head = geometry.arrowHead(210, 300)
+  assert.equal(head, 'M 206 295 L 210 300 L 214 295')
+  // The other end of a two-way handoff points back up into its sender.
+  assert.equal(geometry.arrowHead(60, 135, false), 'M 56 140 L 60 135 L 64 140')
 }
 
 // The window's placement: under the card, over it, or beside it — never off the
