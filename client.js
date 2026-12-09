@@ -7,13 +7,13 @@
  * session handed work to which.
  *
  * - Header: the page name, how many sessions work or wait for an answer,
- *   the view switch (tree or map), and refresh.
+ *   the view switch (diagram or list), and refresh.
  * - Toolbar: Working / Linked / All, and how far back handoffs count.
- * - Handoff tree: each session that handed work out, with the sessions it
- *   handed work to nested under it and the state of each handoff beside it;
- *   sessions without handoffs follow. This conversation is marked.
- * - Handoff map: the same links drawn left to right, sender to receiver,
- *   scaled to the card; useful when the card is wide or full screen.
+ * - The diagram: every session is a card, a sender above the sessions it
+ *   handed work to, and every handoff an arrow whose colour and motion carry
+ *   its state; this conversation is marked, and a group of sessions that share
+ *   no handoff sits in a band of its own.
+ * - The list: the same handoffs as indented rows, for scanning a long tail.
  * - Detail: select a session to see what it is doing now, the sessions it is
  *   linked to, and its handoff history; Open session switches to it.
  *
@@ -49,8 +49,9 @@ window.__ModuleLoader__.load({
         'head.none': 'none working',
         'head.count.one': '1 session',
         'head.count.other': '{count} sessions',
-        'view.tree': 'Handoff tree',
-        'view.map': 'Handoff map',
+        'view.label': 'View',
+        'view.diagram': 'Handoff diagram',
+        'view.list': 'List',
         'refresh': 'Refresh',
         'filter.label': 'Show sessions',
         'filter.working': 'Working',
@@ -66,6 +67,7 @@ window.__ModuleLoader__.load({
         'section.links': 'Handoffs',
         'section.alone': 'No handoffs',
         'row.current': 'this conversation',
+        'card.here': 'you are here',
         'row.repeat': 'shown above',
         'row.active': 'active {when}',
         'row.open': 'Double-click to open the session',
@@ -77,13 +79,19 @@ window.__ModuleLoader__.load({
         'edge.working': 'working on it',
         'edge.queued': 'queued',
         'edge.waiting': 'asks for an answer',
-        'edge.waitingShort': 'asks back',
         'edge.tip': '{from} → {to}: {messages}',
         'edge.tipLast': 'Last: {when}',
-        'map.label': 'Map of the work sessions hand to each other',
-        'map.legend.sent': 'hands work to',
-        'map.legend.live': 'working on it',
-        'map.legend.waiting': 'asks the sender for an answer',
+        'dg.label': 'Sessions at work, and the work they hand to each other',
+        'dg.legend.sent': 'hands work to',
+        'dg.legend.live': 'working on it',
+        'dg.legend.waiting': 'asks for an answer',
+        'card.handoffs.one': '1 handoff',
+        'card.handoffs.other': '{count} handoffs',
+        'card.waits': 'waits for an answer',
+        'card.asks': 'needs to answer',
+        'card.works': 'working on it',
+        'card.queued': 'a message is queued',
+        'card.none': 'No handoffs',
         'status.working': 'Working',
         'status.waiting': 'Waiting for an answer',
         'status.asked': 'Needs to answer',
@@ -165,8 +173,9 @@ window.__ModuleLoader__.load({
         'head.none': '没有会话在工作',
         'head.count.one': '1 个会话',
         'head.count.other': '{count} 个会话',
-        'view.tree': '交接树',
-        'view.map': '交接图',
+        'view.label': '视图',
+        'view.diagram': '交接图',
+        'view.list': '列表',
         'refresh': '刷新',
         'filter.label': '显示会话',
         'filter.working': '工作中',
@@ -182,6 +191,7 @@ window.__ModuleLoader__.load({
         'section.links': '交接',
         'section.alone': '没有交接',
         'row.current': '当前对话',
+        'card.here': '当前对话',
         'row.repeat': '见上方',
         'row.active': '{when}活跃',
         'row.open': '双击打开会话',
@@ -193,13 +203,19 @@ window.__ModuleLoader__.load({
         'edge.working': '处理中',
         'edge.queued': '排队中',
         'edge.waiting': '请求答复',
-        'edge.waitingShort': '反问',
         'edge.tip': '{from} → {to}：{messages}',
         'edge.tipLast': '最近一次：{when}',
-        'map.label': '会话之间相互交接任务的关系图',
-        'map.legend.sent': '交接给',
-        'map.legend.live': '处理中',
-        'map.legend.waiting': '向发送方请求答复',
+        'dg.label': '正在工作的会话，以及它们之间交接的任务',
+        'dg.legend.sent': '交接给',
+        'dg.legend.live': '正在处理',
+        'dg.legend.waiting': '请求答复',
+        'card.handoffs.one': '1 次交接',
+        'card.handoffs.other': '{count} 次交接',
+        'card.waits': '等待答复',
+        'card.asks': '待答复',
+        'card.works': '正在处理',
+        'card.queued': '消息排队中',
+        'card.none': '暂无交接',
         'status.working': '工作中',
         'status.waiting': '等待答复',
         'status.asked': '需要答复',
@@ -484,37 +500,86 @@ window.__ModuleLoader__.load({
       return 'idle'
     }
 
-    // ---- map layout ------------------------------------------------------------
-
-    const NODE_W = 184
-    const NODE_H = 48
-    const ROW_GAP = 12
-    const GROUP_GAP = 24
-    const MIN_NODE_W = 140
-    const MIN_GAP = 96
-    const MAX_GAP = 160
-    const PAD_X = 14
-    const PAD_Y = 14
+    // ---- diagram geometry -------------------------------------------------------
 
     /**
-     * Lay out the map left to right: each group of connected sessions is a
-     * band, and inside it a session sits one column right of the furthest
-     * session that sends to it. Rows are ordered to keep arrows short.
+     * The card box. JS owns every number: the layout hands each card an exact
+     * box, the card renders inside it (height fixed, clipped), and the arrows
+     * are drawn from the same box, so type size and geometry can never drift
+     * apart. The height is the sum of the rows the card draws: 6px top
+     * padding + a 15px status row + a two-line name (2×17) + a two-line
+     * preview (2×13) + 5px bottom padding + the 22px state bar + 2px border.
+     *
+     * The layout follows the panel: two columns whenever two readable cards
+     * fit, a third when the card is dragged wide. When even two do not fit the
+     * diagram keeps its two columns and the view scales the canvas down to the
+     * panel (see {@link DIAGRAM_WIDE}), so a stack of overlapping detours never
+     * replaces the shape of the handoffs.
      */
-    function layoutMap(nodeIds, edges, rank) {
-      const succ = new Map(nodeIds.map(id => [id, []]))
-      const pred = new Map(nodeIds.map(id => [id, []]))
-      const near = new Map(nodeIds.map(id => [id, new Set()]))
+    const CARD_MIN_W = 178
+    const CARD_MAX_W = 288
+    const CARD_H = 115
+    /** The gutter between two cards of one row. */
+    const GAP_X = 24
+    /** The gutter between two levels — it must hold a handoff chip (17px). */
+    const GAP_Y = 54
+    /** The gutter between two rows of the SAME level (a wrapped sibling row). */
+    const ROW_GAP = 22
+    /** The gutter between two groups of sessions that share no handoff. Wider
+     *  than a level gap, so two unrelated graphs never read as one. */
+    const BAND_GAP = 66
+    const DG_PAD = 20
+    /**
+     * The width the diagram lays itself out at when the panel is narrower than
+     * two cards. One stacked column turns every handoff that skips past a row
+     * into a detour, so the layout keeps two columns and the view scales the
+     * result down to the panel instead — the same bargain the Tasks graph
+     * strikes with its own narrow panel.
+     */
+    const DIAGRAM_WIDE = 2 * CARD_MIN_W + GAP_X + 2 * DG_PAD
+    /** A routed connector rides a lane just OUTSIDE the cards, in slots this far
+     *  apart, so two of them never draw over each other. Hugging the cards keeps
+     *  the detour short where the canvas is wide and the lane narrow. */
+    const LANE_INSET = 6
+    const LANE_PITCH = 6
+
+    /**
+     * Lay the sessions out top down: a sender sits above the sessions it handed
+     * work to, so a chain reads downwards the way the handoffs happen.
+     *
+     * Pure geometry, no view state. Members of one level sit side by side in
+     * rows of at most `cols`; `cols` follows the panel's width, so the narrow
+     * side card gets one wide card per row and a wide panel two or three.
+     * Levels are ordered by a barycentre sweep (the crossing reduction the
+     * Tasks graph uses), and groups with no handoff between them stack in
+     * separate bands, biggest first.
+     */
+    function layoutDiagram(ids, edges, rank, width) {
+      const avail = Math.max(CARD_MIN_W, width - 2 * DG_PAD)
+      const cols = Math.max(1, Math.min(3, Math.floor((avail + GAP_X) / (CARD_MIN_W + GAP_X)), Math.max(ids.length, 1)))
+      const cardW = Math.min(CARD_MAX_W, (avail - (cols - 1) * GAP_X) / cols)
+      const boxes = new Map()
+      if (ids.length === 0) {
+        return { boxes, width: Math.max(width, CARD_MIN_W + 2 * DG_PAD), height: 2 * DG_PAD + CARD_H, cols, wrapped: false }
+      }
+
+      const succ = new Map(ids.map(id => [id, []]))
+      const pred = new Map(ids.map(id => [id, []]))
+      const near = new Map(ids.map(id => [id, []]))
       for (const edge of edges) {
+        if (!succ.has(edge.src) || !succ.has(edge.dst)) continue
         succ.get(edge.src).push(edge.dst)
         pred.get(edge.dst).push(edge.src)
-        near.get(edge.src).add(edge.dst)
-        near.get(edge.dst).add(edge.src)
+        near.get(edge.src).push(edge.dst)
+        near.get(edge.dst).push(edge.src)
       }
       const byRank = (left, right) => rank(left) - rank(right)
+
+      // Groups of sessions that reach each other through handoffs. A session
+      // with no handoff at all is a group of one and gets a band of its own.
       const seen = new Set()
       const groups = []
-      for (const start of [...nodeIds].sort(byRank)) {
+      for (const start of [...ids].sort(byRank)) {
         if (seen.has(start)) continue
         const members = []
         const queue = [start]
@@ -524,13 +589,16 @@ window.__ModuleLoader__.load({
           members.push(id)
           for (const other of near.get(id)) if (!seen.has(other)) { seen.add(other); queue.push(other) }
         }
-        groups.push(members)
+        groups.push(members.sort(byRank))
       }
-      const bands = groups.map(members => {
-        // Break cycles: an arrow back into the current walk does not set a column.
+      groups.sort((left, right) => right.length - left.length || byRank(left[0], right[0]))
+
+      /** The levels of one group: every session below each session that sends to it. */
+      const levelsOf = members => {
+        // A loop would make "below" circular: the edge that closes it is dropped
+        // from the depth count (the arrow is still drawn, just sideways).
         const back = new Set()
         const state = new Map()
-        const roots = members.filter(id => pred.get(id).length === 0).sort(byRank)
         const visit = id => {
           state.set(id, 'open')
           for (const next of succ.get(id)) {
@@ -539,95 +607,194 @@ window.__ModuleLoader__.load({
           }
           state.set(id, 'done')
         }
-        for (const id of [...roots, ...[...members].sort(byRank)]) if (!state.has(id)) visit(id)
-        const column = new Map()
-        const depth = id => {
-          if (column.has(id)) return column.get(id)
-          column.set(id, 0)
+        for (const id of members) if (!state.has(id)) visit(id)
+        const depth = new Map()
+        const depthOf = id => {
+          if (depth.has(id)) return depth.get(id)
+          depth.set(id, 0)
           let value = 0
-          for (const from of pred.get(id)) if (!back.has(`${from}>${id}`)) value = Math.max(value, depth(from) + 1)
-          column.set(id, value)
+          for (const from of pred.get(id)) {
+            if (from === id || back.has(`${from}>${id}`)) continue
+            value = Math.max(value, depthOf(from) + 1)
+          }
+          depth.set(id, value)
           return value
         }
-        for (const id of members) depth(id)
-        const columns = []
-        for (const id of members) (columns[column.get(id)] ??= []).push(id)
-        for (const list of columns) list.sort(byRank)
-        // Order rows by the average row of their neighbours, a few sweeps each way.
-        const rowOf = new Map()
-        const index = () => columns.forEach(list => list.forEach((id, row) => rowOf.set(id, row)))
-        const center = (id, side) => {
-          const others = (side === 'left' ? pred : succ).get(id).filter(other => column.get(other) !== column.get(id))
-          if (others.length === 0) return rowOf.get(id)
-          return others.reduce((sum, other) => sum + rowOf.get(other), 0) / others.length
-        }
+        for (const id of members) depthOf(id)
+        const levels = []
+        for (const id of members) (levels[depth.get(id)] ??= []).push(id)
+        for (const level of levels) level.sort(byRank)
+        // Crossing reduction: order each level by where its neighbours sit in
+        // the level above, then below, four times. Without it two children of
+        // two senders cross wherever the rank order happens to put them.
+        const slot = new Map()
+        const index = () => levels.forEach(level => level.forEach((id, position) => slot.set(id, position)))
         index()
         for (let sweep = 0; sweep < 4; sweep++) {
-          const side = sweep % 2 === 0 ? 'left' : 'right'
-          const order = side === 'left' ? columns.slice(1) : columns.slice(0, -1).reverse()
-          for (const list of order) {
-            const keys = new Map(list.map(id => [id, center(id, side)]))
-            list.sort((left, right) => keys.get(left) - keys.get(right) || byRank(left, right))
+          const down = sweep % 2 === 0
+          const order = down ? levels.slice(1) : levels.slice(0, -1).reverse()
+          for (const level of order) {
+            const key = new Map(level.map(id => {
+              const others = (down ? pred : succ).get(id).filter(other => depth.get(other) !== depth.get(id))
+              const where = others.map(other => slot.get(other))
+              return [id, where.length > 0 ? where.reduce((sum, value) => sum + value, 0) / where.length : slot.get(id)]
+            }))
+            level.sort((left, right) => key.get(left) - key.get(right) || byRank(left, right))
             index()
           }
         }
-        const rows = Math.max(...columns.map(list => list.length))
-        return { columns, column, rows }
-      })
-      const columnCount = Math.max(1, ...bands.map(band => band.columns.length))
-      return { bands, columnCount }
-    }
-
-    /** Pixel positions for a layout at a given width. */
-    function placeMap(layout, width) {
-      const { bands, columnCount } = layout
-      // Wide enough: full-size cards with a roomy gap. Narrow: cards shrink first,
-      // so arrows keep room for their labels; below that the map scrolls sideways.
-      const avail = width - 2 * PAD_X
-      let nodeW = NODE_W
-      let gap = 0
-      if (columnCount > 1) {
-        gap = (avail - columnCount * NODE_W) / (columnCount - 1)
-        if (gap < MIN_GAP) {
-          nodeW = Math.max(MIN_NODE_W, Math.min(NODE_W, (avail - (columnCount - 1) * MIN_GAP) / columnCount))
-          gap = MIN_GAP
-        }
-        gap = Math.min(gap, MAX_GAP)
+        return levels
       }
-      const used = columnCount * nodeW + (columnCount - 1) * gap
-      const left = Math.max(PAD_X, (width - used) / 2)
-      const positions = new Map()
-      let top = PAD_Y
+
+      // The bands: one group's levels, the tallest first, each centred.
+      const bands = groups.map(members => {
+        const levels = levelsOf(members)
+        let height = 0
+        const tops = levels.map(level => {
+          const top = height
+          const rows = Math.ceil(level.length / cols)
+          height += rows * CARD_H + (rows - 1) * ROW_GAP + GAP_Y
+          return top
+        })
+        height -= GAP_Y
+        let w = 0
+        for (const level of levels) {
+          const wide = Math.min(level.length, cols)
+          w = Math.max(w, wide * cardW + (wide - 1) * GAP_X)
+        }
+        return { levels, tops, height, w }
+      })
+      let widest = 0
+      for (const band of bands) widest = Math.max(widest, band.w)
+      const canvasW = Math.max(width, widest + 2 * DG_PAD)
+      let top = DG_PAD
+      let wrapped = false
       for (const band of bands) {
-        const bandHeight = band.rows * NODE_H + (band.rows - 1) * ROW_GAP
-        band.columns.forEach((list, columnIndex) => {
-          const height = list.length * NODE_H + (list.length - 1) * ROW_GAP
-          const offset = (bandHeight - height) / 2
-          list.forEach((id, row) => {
-            positions.set(id, { x: left + columnIndex * (nodeW + gap), y: top + offset + row * (NODE_H + ROW_GAP), column: columnIndex, w: nodeW })
+        for (const level of band.levels) if (level.length > cols) wrapped = true
+        const left = DG_PAD + (canvasW - 2 * DG_PAD - band.w) / 2
+        band.levels.forEach((level, levelIndex) => {
+          const wide = Math.min(level.length, cols)
+          const levelW = wide * cardW + (wide - 1) * GAP_X
+          const offset = left + (band.w - levelW) / 2
+          level.forEach((id, position) => {
+            const col = position % cols
+            const row = Math.floor(position / cols)
+            boxes.set(id, {
+              x: offset + col * (cardW + GAP_X),
+              y: top + band.tops[levelIndex] + row * (CARD_H + ROW_GAP),
+              w: cardW,
+              h: CARD_H,
+              depth: levelIndex,
+            })
           })
         })
-        top += bandHeight + GROUP_GAP
+        top += band.height + BAND_GAP
       }
-      const height = Math.max(top - GROUP_GAP + PAD_Y, NODE_H + 2 * PAD_Y)
-      return { positions, width: Math.max(width, used + 2 * PAD_X), height, gap }
+      return { boxes, width: canvasW, height: Math.max(top - BAND_GAP + DG_PAD, 2 * DG_PAD + CARD_H), cols, wrapped }
     }
 
-    /** A curve from the sender's right edge to the receiver's left edge, or back for an arrow against the flow. */
-    function edgePath(from, to) {
-      const forward = to.column > from.column
-      const sx = forward ? from.x + from.w : from.x
-      const ex = forward ? to.x : to.x + to.w
-      const sy = from.y + NODE_H / 2
-      const ey = to.y + NODE_H / 2
-      if (forward || to.column < from.column) {
-        const bend = Math.max(36, Math.abs(ex - sx) / 2) * (forward ? 1 : -1)
-        return { d: `M ${sx} ${sy} C ${sx + bend} ${sy}, ${ex - bend} ${ey}, ${ex} ${ey}`, mx: (sx + ex) / 2, my: (sy + ey) / 2 }
+    /** One decimal is enough for a path and keeps the `d` diff small. */
+    const round = value => Math.round(value * 10) / 10
+
+    /** A rounded polyline: an orthogonal connector that reads as one stroke. */
+    function polyline(points, radius) {
+      const parts = [`M ${round(points[0][0])} ${round(points[0][1])}`]
+      for (let i = 1; i < points.length - 1; i++) {
+        const [px, py] = points[i - 1]
+        const [x, y] = points[i]
+        const [nx, ny] = points[i + 1]
+        const before = Math.hypot(x - px, y - py) || 1
+        const after = Math.hypot(nx - x, ny - y) || 1
+        const r = Math.min(radius, before / 2, after / 2)
+        parts.push(
+          `L ${round(x + (px - x) / before * r)} ${round(y + (py - y) / before * r)}`,
+          `Q ${round(x)} ${round(y)} ${round(x + (nx - x) / after * r)} ${round(y + (ny - y) / after * r)}`,
+        )
       }
-      // Same column: loop out to the right.
-      const x = from.x + from.w
-      const reach = x + 56
-      return { d: `M ${x} ${sy} C ${reach} ${sy}, ${reach} ${ey}, ${x} ${ey}`, mx: reach - 14, my: (sy + ey) / 2 }
+      const last = points.at(-1)
+      parts.push(`L ${round(last[0])} ${round(last[1])}`)
+      return parts.join(' ')
+    }
+
+    const CROSS_SAMPLES = 14
+
+    /**
+     * The plain connector: out of the sender's bottom edge and into the
+     * receiver's top edge, straight down when they share a centre and an S when
+     * they do not. Also returns sampled points, so a caller can ask whether the
+     * line would run over a card.
+     */
+    function straightRoute(from, to) {
+      const sx = from.x + from.w / 2
+      const sy = from.y + from.h
+      const ex = to.x + to.w / 2
+      const ey = to.y
+      const k = Math.min(52, Math.max(16, (ey - sy) * 0.5))
+      const points = []
+      for (let i = 1; i < CROSS_SAMPLES; i++) {
+        const t = i / CROSS_SAMPLES
+        const u = 1 - t
+        points.push([
+          u * u * u * sx + 3 * u * u * t * sx + 3 * u * t * t * ex + t * t * t * ex,
+          u * u * u * sy + 3 * u * u * t * (sy + k) + 3 * u * t * t * (ey - k) + t * t * t * ey,
+        ])
+      }
+      return {
+        d: `M ${round(sx)} ${round(sy)} C ${round(sx)} ${round(sy + k)}, ${round(ex)} ${round(ey - k)}, ${round(ex)} ${round(ey)}`,
+        mx: (sx + ex) / 2,
+        my: (sy + ey) / 2,
+        points,
+      }
+    }
+
+    /** Whether a sampled connector would run over a card that is neither of its ends. */
+    function runsOverCard(points, boxes, from, to) {
+      for (const [x, y] of points) {
+        for (const box of boxes) {
+          if (box === from || box === to) continue
+          if (x > box.x + 1 && x < box.x + box.w - 1 && y > box.y + 1 && y < box.y + box.h - 1) return true
+        }
+      }
+      return false
+    }
+
+    /**
+     * The connector of one handoff, routed: out of the sender's bottom, across
+     * the gap below it, down a lane that no card can reach, across the gap
+     * above the receiver, and in at its top. This is the form a handoff takes
+     * when the plain S would run over a card — a session two rows below sits
+     * behind a sibling, or a loop climbs back up — because a diagram whose
+     * arrows disappear behind boxes cannot be read.
+     *
+     * @param from - the sender's box.
+     * @param to - the receiver's box.
+     * @param lane - the x of the free strip the vertical leg travels in.
+     */
+    function routedRoute(from, to, lane) {
+      const sx = from.x + from.w / 2
+      const sy = from.y + from.h
+      const ex = to.x + to.w / 2
+      const ey = to.y
+      // The two horizontal legs ride the gaps between the rows, where no card
+      // can be; the vertical leg rides the lane, where no card can be either.
+      const y1 = sy + 11
+      const y2 = ey - 11
+      return {
+        d: polyline([[sx, sy], [sx, y1], [lane, y1], [lane, y2], [ex, y2], [ex, ey]], 6),
+        mx: (sx + lane) / 2,
+        my: y1,
+        points: [],
+      }
+    }
+
+    /**
+     * Whether a handoff needs the routed form at all: it does when the plain
+     * line would run over a card, and always when it does not descend (a loop,
+     * or the quieter direction of a pair).
+     */
+    function needsRouting(from, to, context) {
+      if (to.y - (from.y + from.h) < 12) return true
+      return runsOverCard(straightRoute(from, to).points, context.boxes, from, to)
     }
 
 
@@ -638,8 +805,8 @@ window.__ModuleLoader__.load({
         d ? h('path', { d }) : null, children)
     }
     const RefreshIcon = () => h(Icon, { size: 14, d: 'M20 11a8 8 0 0 0-14.6-4.5M4 4v4h4M4 13a8 8 0 0 0 14.6 4.5M20 20v-4h-4' })
-    const TreeIcon = () => h(Icon, { size: 14, d: 'M5 4v14a2 2 0 0 0 2 2h3M5 10h5M14 8h6M14 13h6M14 18h6' })
-    const MapIcon = () => h(Icon, { size: 14 }, h('rect', { x: 2.5, y: 9, width: 6, height: 6, rx: 1.5 }), h('rect', { x: 15.5, y: 3.5, width: 6, height: 6, rx: 1.5 }), h('rect', { x: 15.5, y: 14.5, width: 6, height: 6, rx: 1.5 }), h('path', { d: 'M8.5 12h2a2 2 0 0 0 2-2V8.5a2 2 0 0 1 2-2h1M10.5 12a2 2 0 0 1 2 2v1.5a2 2 0 0 0 2 2h1' }))
+    const ListIcon = () => h(Icon, { size: 14, d: 'M5 4v14a2 2 0 0 0 2 2h3M5 10h5M14 8h6M14 13h6M14 18h6' })
+    const DiagramIcon = () => h(Icon, { size: 14 }, h('rect', { x: 2.5, y: 9, width: 6, height: 6, rx: 1.5 }), h('rect', { x: 15.5, y: 3.5, width: 6, height: 6, rx: 1.5 }), h('rect', { x: 15.5, y: 14.5, width: 6, height: 6, rx: 1.5 }), h('path', { d: 'M8.5 12h2a2 2 0 0 0 2-2V8.5a2 2 0 0 1 2-2h1M10.5 12a2 2 0 0 1 2 2v1.5a2 2 0 0 0 2 2h1' }))
     const BackIcon = () => h(Icon, { size: 14, d: 'M15 6l-6 6 6 6' })
     const OutIcon = () => h(Icon, { size: 12, d: 'M5 12h13m-5-5 5 5-5 5' })
     const InIcon = () => h(Icon, { size: 12, d: 'M19 12H6m5-5-5 5 5 5' })
@@ -687,8 +854,8 @@ window.__ModuleLoader__.load({
     }
 
     /** What a handoff shows beside the receiving session: its state, else how many messages. */
-    function edgeLabel(state, messages, t, short = false) {
-      if (state === 'waiting') return t(short ? 'edge.waitingShort' : 'edge.waiting')
+    function edgeLabel(state, messages, t) {
+      if (state === 'waiting') return t('edge.waiting')
       if (state === 'live') return t('edge.working')
       if (state === 'queued') return t('edge.queued')
       return plural(t, 'edge.messages', messages)
@@ -706,14 +873,14 @@ window.__ModuleLoader__.load({
     }
 
     /** The second line of a session row: workspace, then what it is doing or when it was last active. */
-    function rowMeta(session, fact, model, t, now, short = false) {
+    function rowMeta(session, fact, model, t, now) {
       const workspace = workspaceName(model.workspaces.get(session.workspaceId), t)
       let state
       if (fact.status === 'idle') {
         const updated = timeOf(session.updatedAt)
         state = updated > 0 ? t('row.active', { when: relativeTime(updated, now, t) }) : t('status.idle')
       } else {
-        state = t(`${short ? 'short' : 'status'}.${fact.status}`)
+        state = t(`status.${fact.status}`)
       }
       return `${state} · ${workspace}`
     }
@@ -811,16 +978,108 @@ window.__ModuleLoader__.load({
         alone.length > 0 ? h('ul', { className: 'shb-list' }, alone.map(id => h(TreeRow, { key: id, node: { id, pair: null, children: [], repeat: false }, depth: 0, model, t, now, currentId, onSelect, onOpen }))) : null)
     }
 
-    // ---- handoff map -------------------------------------------------------------
+    // ---- the diagram -------------------------------------------------------------
 
-    const MIN_SCALE = 0.62
+    /** The pill naming a session's state. An idle session shows none: calm is the point. */
+    function StatusPill({ status, t }) {
+      if (status === 'idle' || status === undefined) return null
+      return h('span', { className: 'shb-dg-pill', 'data-status': status }, t(`short.${status}`))
+    }
 
-    function MapView({ model, scope, rank, t, now, currentId, onSelect, onOpen }) {
-      const box = useRef(null)
+    /** What a card quotes: the question it waits on, else the newest message it carries. */
+    function cardPreview(fact, t) {
+      if (fact.waitsOn.length > 0) return requestText(fact.waitsOn[0], t)
+      if (fact.askedBy.length > 0) return requestText(fact.askedBy[0], t)
+      const usable = message => typeof message?.preview === 'string' && message.preview.trim() !== ''
+      const live = [...fact.liveIn, ...fact.liveOut].filter(usable)
+      if (live.length > 0) return live[0].preview
+      const pairs = [...fact.in, ...fact.out].filter(pair => usable(pair.last)).sort((left, right) => right.lastAt - left.lastAt)
+      return pairs.length > 0 ? pairs[0].last.preview : ''
+    }
+
+    /** The card's bar: what this session is doing with the sessions around it. */
+    function cardActivity(fact, t) {
+      if (fact.status === 'waiting') return t('card.waits')
+      if (fact.status === 'asked') return t('card.asks')
+      if (fact.status === 'missing') return t('status.missing')
+      if (fact.status === 'archived') return t('status.archived')
+      // A message being worked on either way is the card's news; a message
+      // still queued is the other half of the same story.
+      if ([...fact.liveIn, ...fact.liveOut].some(message => message.state === 'running')) return t('card.works')
+      if (fact.liveIn.length > 0 || fact.liveOut.length > 0) return t('card.queued')
+      const count = fact.in.length + fact.out.length
+      return count > 0 ? plural(t, 'card.handoffs', count) : t('card.none')
+    }
+
+    /**
+     * One session as a card: the two segments of the Tasks graph — an identity
+     * segment over the state's faint tint (state pill, workspace, name, and the
+     * message it carries) and a bar carrying what it is doing right now. The
+     * bar sweeps while the session works, the same motion the conversation
+     * uses. The slot owns the position so it can glide; the card owns the
+     * entrance, so the two animations never fight over `transform`.
+     */
+    function SessionCard({ id, box, index, model, t, now, currentId, focus, dim, onSelect, onOpen, onHover }) {
+      const session = model.sessions.get(id)
+      const fact = model.facts.get(id)
+      const name = sessionName(session, t)
+      const workspace = workspaceName(model.workspaces.get(session.workspaceId), t)
+      const preview = cardPreview(fact, t)
+      const activity = cardActivity(fact, t)
+      const canOpen = session.known && !session.archived && id !== currentId
+      const lastAt = Math.max(fact.lastHandoff, timeOf(session.updatedAt))
+      const time = lastAt > 0 ? relativeTime(lastAt, now, t) : ''
+      return h('div', {
+        className: 'shb-dg-slot',
+        'data-id': id,
+        style: { transform: `translate3d(${round(box.x)}px, ${round(box.y)}px, 0)`, width: round(box.w), height: box.h },
+      },
+      h('button', {
+        type: 'button',
+        className: 'shb-dg-card',
+        'data-status': fact.status,
+        'data-current': id === currentId ? 'true' : undefined,
+        'data-dim': dim ? 'true' : undefined,
+        'data-focus': focus ? 'true' : undefined,
+        style: { animationDelay: `${Math.min(index, 14) * 28}ms` },
+        title: [name, workspace, activity, canOpen ? t('row.open') : null].filter(Boolean).join('\n'),
+        'aria-label': t('select', { name }),
+        onClick: () => onSelect(id),
+        onDoubleClick: () => { if (canOpen) onOpen(id) },
+        onMouseEnter: () => onHover(id),
+        onMouseLeave: () => onHover(null),
+        onFocus: () => onHover(id),
+        onBlur: () => onHover(null),
+      },
+      h('span', { className: 'shb-dg-top' },
+        h('span', { className: 'shb-dg-head' },
+          h(StatusPill, { status: fact.status, t }),
+          h('span', { className: 'shb-dg-where', 'data-current': id === currentId ? 'true' : undefined }, id === currentId ? t('card.here') : workspace)),
+        h('span', { className: 'shb-dg-name' }, name),
+        h('span', { className: 'shb-dg-preview', 'data-empty': preview === '' ? 'true' : undefined }, preview === '' ? t('card.none') : preview)),
+      h('span', { className: 'shb-dg-bar', 'data-running': fact.status === 'working' ? 'true' : undefined },
+        h(StatusDot, { status: fact.status }),
+        h('span', { className: 'shb-dg-activity' }, activity),
+        time === '' ? null : h('span', { className: 'shb-dg-time' }, time))))
+    }
+
+    /**
+     * The diagram: a dotted canvas of session cards, a sender above the sessions
+     * it handed work to, arrows between them. The arrows carry the state — ink
+     * for a handoff at rest, the accent with marching dashes for one being
+     * worked on, amber for one that waits for an answer — so the diagram is
+     * read without labels; a chip only appears where the state has something
+     * to say (or on the links of the session under the pointer).
+     *
+     * The canvas SCROLLS instead of scaling: a card may not shrink below the
+     * page's 12px type, so a tall diagram scrolls and the type stays readable.
+     */
+    function DiagramView({ model, scope, rank, t, now, currentId, onSelect, onOpen }) {
+      const hostRef = useRef(null)
       const [width, setWidth] = useState(360)
       const [hoverId, setHoverId] = useState(null)
       useLayoutEffect(() => {
-        const element = box.current
+        const element = hostRef.current
         if (element === null) return undefined
         const measure = () => setWidth(element.clientWidth || 360)
         measure()
@@ -828,6 +1087,7 @@ window.__ModuleLoader__.load({
         observer.observe(element)
         return () => observer.disconnect()
       }, [])
+
       const nodeIds = useMemo(() => {
         const ids = new Set()
         for (const pair of model.pairs) {
@@ -837,6 +1097,9 @@ window.__ModuleLoader__.load({
         }
         return [...ids]
       }, [model, scope])
+
+      // One arrow per pair of sessions; the busier direction sets the flow and
+      // the other direction only adds an arrow head at the start.
       const edges = useMemo(() => {
         const ids = new Set(nodeIds)
         const merged = new Map()
@@ -848,93 +1111,109 @@ window.__ModuleLoader__.load({
           merged.set(key, edge)
         }
         return [...merged.values()].map(edge => {
-          // The busier direction sets the flow; the other gets an arrow head at the start.
           const main = [...edge.pairs].sort((left, right) => (right.messages + right.live.length) - (left.messages + left.live.length) || right.lastAt - left.lastAt)[0]
           return { ...edge, src: main.from, dst: main.to, both: edge.pairs.length > 1, state: edgeState(edge.pairs) }
         })
       }, [model, nodeIds])
-      const layout = useMemo(() => layoutMap(nodeIds, edges, rank), [nodeIds, edges, rank])
-      const placed = useMemo(() => placeMap(layout, width), [layout, width])
-      const scale = placed.width > width ? Math.max(MIN_SCALE, width / placed.width) : 1
-      const focus = hoverId
-      const touching = edge => focus !== null && (edge.src === focus || edge.dst === focus)
-      const neighbours = new Set(focus === null ? [] : [focus, ...edges.filter(touching).flatMap(edge => [edge.src, edge.dst])])
 
-      return h('div', { className: 'shb-map-wrap' },
-        h('div', { className: 'shb-map-scroll', ref: box },
-          h('div', { className: 'shb-map-sizer', style: { width: placed.width * scale, height: placed.height * scale } }, h('div', {
-            className: 'shb-map',
-            role: 'group',
-            'aria-label': t('map.label'),
-            style: { width: placed.width, height: placed.height, transform: scale === 1 ? undefined : `scale(${scale})` },
+      const layout = useMemo(() => {
+        const lined = layoutDiagram(nodeIds, edges, rank, width)
+        if (!lined.wrapped || lined.cols > 1 || width >= DIAGRAM_WIDE) return lined
+        return layoutDiagram(nodeIds, edges, rank, DIAGRAM_WIDE)
+      }, [nodeIds, edges, rank, width])
+      // Fit the panel: a layout that needed two columns shrinks rather than
+      // wrapping into one.
+      const scale = Math.min(1, width / Math.max(layout.width, 1))
+      const routes = useMemo(() => {
+        const boxes = [...layout.boxes.values()]
+        const context = { boxes }
+        let minX = Infinity
+        let maxX = -Infinity
+        for (const box of boxes) {
+          minX = Math.min(minX, box.x)
+          maxX = Math.max(maxX, box.x + box.w)
+        }
+        // Routed connectors travel in a lane at the canvas edge. Two of them on
+        // the same side would cross each other, so they take turns between the
+        // two slots and read as a bundle instead.
+        const used = { left: 0, right: 0 }
+        return edges.map(edge => {
+          const from = layout.boxes.get(edge.src)
+          const to = layout.boxes.get(edge.dst)
+          if (from === undefined || to === undefined) return null
+          if (!needsRouting(from, to, context)) return { edge, ...straightRoute(from, to) }
+          const side = to.x + to.w / 2 >= from.x + from.w / 2 ? 'right' : 'left'
+          const slot = used[side]++ % 2
+          const lane = side === 'right' ? maxX + LANE_INSET + slot * LANE_PITCH : minX - LANE_INSET - slot * LANE_PITCH
+          return { edge, ...routedRoute(from, to, lane) }
+        }).filter(Boolean)
+      }, [edges, layout])
+
+      const order = useMemo(() => [...nodeIds].sort((left, right) => {
+        const a = layout.boxes.get(left)
+        const b = layout.boxes.get(right)
+        return (a?.y ?? 0) - (b?.y ?? 0) || (a?.x ?? 0) - (b?.x ?? 0)
+      }), [nodeIds, layout])
+
+      const focus = hoverId !== null && layout.boxes.has(hoverId) ? hoverId : null
+      const touching = edge => focus !== null && (edge.src === focus || edge.dst === focus)
+      const near = new Set(focus === null ? [] : [focus, ...edges.filter(touching).flatMap(edge => [edge.src, edge.dst])])
+
+      return h('div', { className: 'shb-dg' },
+        h('div', { className: 'shb-dg-scroll', ref: hostRef, role: 'group', 'aria-label': t('dg.label') },
+          h('div', { className: 'shb-dg-sizer', style: { width: round(layout.width * scale), height: round(layout.height * scale) } },
+          h('div', {
+            className: 'shb-dg-inner',
+            style: { width: round(layout.width), height: round(layout.height), transform: scale === 1 ? undefined : `scale(${scale})` },
           },
-          h('svg', { className: 'shb-map-edges', width: placed.width, height: placed.height, 'aria-hidden': true },
-            h('defs', null, ['idle', 'live', 'queued', 'waiting'].map(state => h('marker', {
-              key: state, id: `shb-arrow-${state}`, viewBox: '0 0 10 10', refX: 9, refY: 5, markerWidth: 7, markerHeight: 7, orient: 'auto-start-reverse', markerUnits: 'userSpaceOnUse',
-            }, h('path', { d: 'M0 0 L10 5 L0 10 z', className: 'shb-arrow', 'data-state': state })))),
-            edges.map(edge => {
-              const from = placed.positions.get(edge.src)
-              const to = placed.positions.get(edge.dst)
-              if (from === undefined || to === undefined) return null
-              return h('path', {
-                key: edge.key,
-                d: edgePath(from, to).d,
-                className: 'shb-edge',
-                'data-state': edge.state,
-                'data-dim': focus !== null && !touching(edge) ? 'true' : undefined,
-                markerEnd: `url(#shb-arrow-${edge.state})`,
-                markerStart: edge.both ? `url(#shb-arrow-${edge.state})` : undefined,
-              })
-            })),
-          edges.map(edge => {
-            const from = placed.positions.get(edge.src)
-            const to = placed.positions.get(edge.dst)
-            if (from === undefined || to === undefined) return null
-            const { mx, my } = edgePath(from, to)
-            const messages = edge.pairs.reduce((sum, pair) => sum + pair.messages, 0)
-            return h('span', {
-              key: edge.key,
-              className: 'shb-edge-chip shb-edge-float',
-              'data-state': edge.state,
-              'data-dim': focus !== null && !touching(edge) ? 'true' : undefined,
-              style: { left: mx, top: my, maxWidth: Math.max(placed.gap - 12, 84) },
-              title: edgeTip(edge.pairs, model, t, now),
-            }, edge.state === 'idle' ? null : h('span', { className: 'shb-pulse', 'aria-hidden': true }), h('span', { className: 'shb-chip-text' }, edgeLabel(edge.state, messages, t, true)))
-          }),
-          [...nodeIds].sort((left, right) => {
-            const a = placed.positions.get(left)
-            const b = placed.positions.get(right)
-            return (a?.x ?? 0) - (b?.x ?? 0) || (a?.y ?? 0) - (b?.y ?? 0)
-          }).map(id => {
-            const position = placed.positions.get(id)
-            if (position === undefined) return null
-            const session = model.sessions.get(id)
-            const fact = model.facts.get(id)
-            const name = sessionName(session, t)
-            return h('button', {
+            h('svg', { className: 'shb-dg-edges', width: round(layout.width), height: round(layout.height), 'aria-hidden': true },
+              h('defs', null, ['idle', 'live', 'queued', 'waiting'].map(state => h('marker', {
+                key: state, id: `shb-arrow-${state}`, viewBox: '0 0 10 10', refX: 9, refY: 5, markerWidth: 7, markerHeight: 7, orient: 'auto-start-reverse', markerUnits: 'userSpaceOnUse',
+              }, h('path', { d: 'M0 0 L10 5 L0 10 z', className: 'shb-arrow', 'data-state': state })))),
+              routes.map(route => h('path', {
+                key: route.edge.key,
+                d: route.d,
+                className: 'shb-dg-edge',
+                'data-state': route.edge.state,
+                'data-dim': focus !== null && !touching(route.edge) ? 'true' : undefined,
+                markerEnd: `url(#shb-arrow-${route.edge.state})`,
+                markerStart: route.edge.both ? `url(#shb-arrow-${route.edge.state})` : undefined,
+              }))),
+            routes.map(route => {
+              // A handoff at rest says nothing that its card does not already
+              // say; it only speaks when the reader points at one of its ends.
+              if (route.edge.state === 'idle' && !touching(route.edge)) return null
+              const messages = route.edge.pairs.reduce((sum, pair) => sum + pair.messages, 0)
+              return h('span', {
+                key: route.edge.key,
+                className: 'shb-dg-chip',
+                'data-state': route.edge.state,
+                'data-dim': focus !== null && !touching(route.edge) ? 'true' : undefined,
+                style: { left: round(route.mx), top: round(route.my) },
+                title: edgeTip(route.edge.pairs, model, t, now),
+              },
+              route.edge.state === 'idle' ? null : h('span', { className: 'shb-pulse', 'aria-hidden': true }),
+              h('span', { className: 'shb-chip-text' }, edgeLabel(route.edge.state, messages, t)))
+            }),
+            order.map((id, index) => h(SessionCard, {
               key: id,
-              type: 'button',
-              className: 'shb-node',
-              'data-status': fact.status,
-              'data-current': id === currentId ? 'true' : undefined,
-              'data-dim': focus !== null && !neighbours.has(id) ? 'true' : undefined,
-              style: { left: position.x, top: position.y, width: position.w, height: NODE_H },
-              title: `${name}\n${t('row.open')}`,
-              'aria-label': t('select', { name }),
-              onClick: () => onSelect(id),
-              onDoubleClick: () => onOpen(id),
-              onMouseEnter: () => setHoverId(id),
-              onMouseLeave: () => setHoverId(null),
-              onFocus: () => setHoverId(id),
-              onBlur: () => setHoverId(null),
-            },
-            h('span', { className: 'shb-node-top' }, h(StatusDot, { status: fact.status }), h('span', { className: 'shb-node-title' }, name)),
-            h('span', { className: 'shb-node-sub' }, rowMeta(session, fact, model, t, now, true)))
-          })))),
-        h('div', { className: 'shb-legend', 'aria-hidden': true },
-          h('span', null, h('svg', { width: 18, height: 8 }, h('path', { d: 'M1 4h12', className: 'shb-legend-line' }), h('path', { d: 'M11 1l4 3-4 3', className: 'shb-legend-line' })), t('map.legend.sent')),
-          h('span', null, h('svg', { width: 18, height: 8 }, h('path', { d: 'M1 4h16', className: 'shb-legend-line', 'data-state': 'live' })), t('map.legend.live')),
-          h('span', null, h('svg', { width: 18, height: 8 }, h('path', { d: 'M1 4h16', className: 'shb-legend-line', 'data-state': 'waiting' })), t('map.legend.waiting'))))
+              id,
+              index,
+              box: layout.boxes.get(id),
+              model,
+              t,
+              now,
+              currentId,
+              focus: id === focus,
+              dim: focus !== null && !near.has(id),
+              onSelect,
+              onOpen,
+              onHover: setHoverId,
+            }))))),
+        h('div', { className: 'shb-dg-legend' },
+          h('span', null, h('svg', { width: 20, height: 8, 'aria-hidden': true }, h('path', { d: 'M1 4h13', className: 'shb-legend-line' }), h('path', { d: 'M12 1l4 3-4 3', className: 'shb-legend-line' })), t('dg.legend.sent')),
+          h('span', null, h('svg', { width: 20, height: 8, 'aria-hidden': true }, h('path', { d: 'M1 4h18', className: 'shb-legend-line', 'data-state': 'live' })), t('dg.legend.live')),
+          h('span', null, h('svg', { width: 20, height: 8, 'aria-hidden': true }, h('path', { d: 'M1 4h18', className: 'shb-legend-line', 'data-state': 'waiting' })), t('dg.legend.waiting'))))
     }
 
     // ---- detail ------------------------------------------------------------------
@@ -1044,8 +1323,14 @@ window.__ModuleLoader__.load({
 
     // ---- the tab -----------------------------------------------------------------
 
+    /** The saved view. The diagram is the page; the list is the fallback for a
+     *  long tail of sessions. The two spellings shipped before the diagram are
+     *  mapped onto these instead of being dropped. */
     function readView() {
-      try { return window.localStorage.getItem(VIEW_KEY) === 'map' ? 'map' : 'tree' } catch { return 'tree' }
+      try {
+        const saved = window.localStorage.getItem(VIEW_KEY)
+        return saved === 'list' || saved === 'tree' ? 'list' : 'diagram'
+      } catch { return 'diagram' }
     }
 
     function makeTab(ctx, t) {
@@ -1108,8 +1393,8 @@ window.__ModuleLoader__.load({
           if (selectedId !== null || returnTo.current === null) return
           const id = returnTo.current
           returnTo.current = null
-          const target = [...(rootRef.current?.querySelectorAll('.shb-row') ?? [])].find(element => element.dataset.id === id)
-          target?.querySelector('.shb-row-select')?.focus()
+          const target = [...(rootRef.current?.querySelectorAll('.shb-row, .shb-dg-slot') ?? [])].find(element => element.dataset.id === id)
+          target?.querySelector('button')?.focus()
         }, [selectedId])
         const onKeyDown = event => {
           if (event.key !== 'Escape' || event.defaultPrevented || selectedId === null) return
@@ -1128,9 +1413,9 @@ window.__ModuleLoader__.load({
             subject ? h('span', { className: 'shb-sep' }, '·') : null,
             subject ? h('span', { className: 'shb-subject', 'data-tone': counts.waiting > 0 ? 'waiting' : counts.working > 0 ? 'live' : undefined }, subject) : null),
           firstLoad ? null : h('span', { className: 'shb-count' }, plural(t, 'head.count', counts.all)),
-          h('div', { className: 'shb-switch', role: 'group' },
-            h('button', { type: 'button', className: 'shb-icon-button', 'aria-pressed': view === 'tree', 'aria-label': t('view.tree'), title: t('view.tree'), onClick: () => setView('tree') }, h(TreeIcon)),
-            h('button', { type: 'button', className: 'shb-icon-button', 'aria-pressed': view === 'map', 'aria-label': t('view.map'), title: t('view.map'), onClick: () => setView('map') }, h(MapIcon))),
+          h('div', { className: 'shb-switch', role: 'group', 'aria-label': t('view.label') },
+            h('button', { type: 'button', className: 'shb-icon-button', 'aria-pressed': view === 'diagram', 'aria-label': t('view.diagram'), title: t('view.diagram'), onClick: () => setView('diagram') }, h(DiagramIcon)),
+            h('button', { type: 'button', className: 'shb-icon-button', 'aria-pressed': view === 'list', 'aria-label': t('view.list'), title: t('view.list'), onClick: () => setView('list') }, h(ListIcon))),
           h('button', {
             type: 'button',
             className: 'shb-icon-button',
@@ -1174,12 +1459,10 @@ window.__ModuleLoader__.load({
             h('p', null, filter === 'working' ? t('empty.working') : filter === 'linked' ? t('empty.linked', { window: windowLabel }) : t('empty.all')),
             filter === 'linked' || (filter === 'working' && counts.linked === 0) ? h('p', { className: 'shb-empty-hint' }, t('empty.hint')) : null,
             filter === 'working' && counts.all > 0 ? h('button', { type: 'button', className: 'shb-outline', onClick: () => setFilter('all') }, t('empty.showAll')) : null)
-        } else if (view === 'map') {
-          const linked = [...scope].some(id => model.facts.get(id).linked)
-          body = linked
-            ? h(MapView, { model, scope, rank, t, now, currentId, onSelect: select, onOpen: openSession })
-            : h('div', { className: 'shb-empty' }, h('p', null, t('empty.linked', { window: windowLabel })), h('p', { className: 'shb-empty-hint' }, t('empty.hint')))
-          if (linked) body = h(React.Fragment, null, body, h(TreeView, { model, scope: new Set([...scope].filter(id => !model.facts.get(id).linked)), rank, t, now, currentId, onSelect: select, onOpen: openSession }))
+        } else if (view === 'diagram') {
+          // The diagram is the page, handoffs or not: a session with no handoff
+          // is still a session at work, and a box of its own says so.
+          body = h(DiagramView, { model, scope, rank, t, now, currentId, onSelect: select, onOpen: openSession })
         } else {
           body = h(TreeView, { model, scope, rank, t, now, currentId, onSelect: select, onOpen: openSession })
         }
@@ -1287,37 +1570,92 @@ window.__ModuleLoader__.load({
 .shb-dot[data-status="queued"]::before{width:7px;height:7px;background:transparent;border:1.5px dashed var(--shb-live)}
 .shb-dot[data-status="archived"]::before,.shb-dot[data-status="missing"]::before{background:transparent;border:1.2px solid var(--dsw-alias-label-tertiary,#999)}
 
-/* map */
-.shb-map-wrap{padding:6px 10px 0}
-.shb-map-scroll{overflow-x:auto;overflow-y:hidden;border:1px solid var(--shb-l1);border-radius:6px;background-image:radial-gradient(circle,var(--shb-l1) .6px,transparent .6px);background-size:16px 16px}
-.shb-map-sizer{position:relative;overflow:hidden}
-.shb-map{position:relative;transform-origin:0 0}
-.shb-map-edges{position:absolute;inset:0;overflow:visible;pointer-events:none}
-.shb-edge{fill:none;stroke:var(--dsw-alias-label-tertiary,#888);stroke-width:1.5;stroke-linecap:round;transition:opacity .15s}
-.shb-edge[data-state="live"]{stroke:var(--shb-live);stroke-dasharray:6 5;animation:shb-flow 1s linear infinite}
-.shb-edge[data-state="queued"]{stroke:var(--shb-live);stroke-dasharray:2 5}
-.shb-edge[data-state="waiting"]{stroke:var(--shb-warn);stroke-width:2}
-.shb-edge[data-dim="true"],.shb-edge-float[data-dim="true"]{opacity:.4}
+/* diagram: a dotted canvas of session cards, arrows between them.
+
+   The card is the Tasks graph's two-segment recipe at the side card's own
+   scale: an identity segment over the state's faint tint, and a bar carrying
+   what the session is doing. Its HEIGHT IS FIXED, because the layout hands the
+   card an exact box and draws the arrows from that box — the card clips
+   instead of growing, so a long name can never push the diagram out of shape. */
+.shb-dg{flex:1;min-height:0;display:flex;flex-direction:column}
+.shb-dg-scroll{flex:1;min-height:0;overflow:auto;scrollbar-width:thin;background-image:radial-gradient(circle,var(--shb-l2) .7px,transparent .7px);background-size:16px 16px;background-position:0 0}
+.shb-dg-sizer{position:relative}
+.shb-dg-inner{position:absolute;top:0;left:0;transform-origin:0 0;overflow:hidden}
+.shb-dg-edges{position:absolute;top:0;left:0;overflow:visible;pointer-events:none}
+
+/* A connector leaves the sender's bottom edge and enters the receiver's top
+   edge: ink at rest, the accent while the receiver works on it, amber — wider,
+   so it reads through the dashed ink of everything else — while it waits for
+   an answer. Dashes march along the live states because motion says "in
+   flight" faster than any label. */
+.shb-dg-edge{fill:none;stroke:var(--dsw-alias-label-tertiary,#888);stroke-width:1.5;stroke-linecap:round;transition:opacity .18s ease,d .3s cubic-bezier(.2,.9,.25,1)}
+.shb-dg-edge[data-state="live"]{stroke:var(--shb-live);stroke-dasharray:6 5;animation:shb-flow 1s linear infinite}
+.shb-dg-edge[data-state="queued"]{stroke:var(--shb-live);stroke-dasharray:2 5}
+.shb-dg-edge[data-state="waiting"]{stroke:var(--shb-warn);stroke-width:2;stroke-dasharray:7 4;animation:shb-flow 1.5s linear infinite}
+.shb-dg-edge[data-dim="true"],.shb-dg-chip[data-dim="true"]{opacity:.25}
 .shb-arrow{fill:var(--dsw-alias-label-tertiary,#888)}
 .shb-arrow[data-state="live"],.shb-arrow[data-state="queued"]{fill:var(--shb-live)}
 .shb-arrow[data-state="waiting"]{fill:var(--shb-warn)}
-.shb-edge-float{position:absolute;transform:translate(-50%,-50%);z-index:1;cursor:default}
-.shb-node{position:absolute;display:flex;flex-direction:column;justify-content:center;gap:1px;padding:6px 9px;border:1px solid var(--shb-l2);border-radius:6px;background:var(--dsw-alias-bg-layer-1,#fff);text-align:left;cursor:pointer;z-index:2;transition:opacity .15s,background .15s}
-.shb-node:hover{background:var(--dsw-alias-interactive-bg-hover,rgba(127,127,127,.08))}
-.shb-node[data-status="working"]{border-color:color-mix(in srgb,var(--shb-live) 50%,transparent)}
-.shb-node[data-status="waiting"],.shb-node[data-status="asked"]{border-color:color-mix(in srgb,var(--shb-warn) 60%,transparent)}
-.shb-node[data-status="archived"],.shb-node[data-status="missing"]{border-style:dashed;background:var(--dsw-alias-bg-base,transparent)}
-.shb-node[data-current="true"]{box-shadow:inset 2px 0 0 var(--shb-live)}
-.shb-node[data-dim="true"]{opacity:.4}
-.shb-node-top{display:flex;align-items:center;gap:6px;min-width:0}
-.shb-node-title{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font:var(--dsw-font-xxs-strong-12,600 12px/18px system-ui)}
-.shb-node-sub{padding-left:16px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font:var(--dsw-font-xxxs-11,400 11px/16px system-ui);color:var(--dsw-alias-label-secondary,inherit)}
-.shb-legend{display:flex;flex-wrap:wrap;gap:2px 12px;padding:6px 2px 0;color:var(--dsw-alias-label-tertiary,inherit);font:var(--dsw-font-xxxs-11,400 11px/16px system-ui)}
-.shb-legend span{display:inline-flex;align-items:center;gap:5px;white-space:nowrap}
-.shb-legend svg{overflow:visible}
+
+/* The state chip on a link. It sits ON the curve, so it is painted like the
+   cards (layer-1 fill) and rides above the arrows. */
+.shb-dg-chip{position:absolute;z-index:2;display:inline-flex;align-items:center;gap:4px;max-width:160px;height:17px;padding:0 6px;transform:translate(-50%,-50%);border:1px solid var(--shb-l2);border-radius:9px;background:var(--dsw-alias-bg-layer-1,#fff);font:var(--dsw-font-xxxs-11,400 11px/15px system-ui);color:var(--dsw-alias-label-secondary,inherit);white-space:nowrap;overflow:hidden;cursor:default;transition:left .3s cubic-bezier(.2,.9,.25,1),top .3s cubic-bezier(.2,.9,.25,1),opacity .18s ease}
+.shb-dg-chip[data-state="live"],.shb-dg-chip[data-state="queued"]{color:var(--shb-live);border-color:color-mix(in srgb,var(--shb-live) 42%,transparent)}
+.shb-dg-chip[data-state="waiting"]{color:var(--dsw-alias-state-warn-label,var(--shb-warn));border-color:color-mix(in srgb,var(--shb-warn) 55%,transparent);background:color-mix(in srgb,var(--shb-warn) 12%,var(--dsw-alias-bg-layer-1,#fff))}
+
+/* ── the session card ─────────────────────────────────────────────────── */
+
+.shb-dg-slot{position:absolute;top:0;left:0;transition:transform .3s cubic-bezier(.2,.9,.25,1)}
+.shb-dg-card{position:relative;display:flex;flex-direction:column;width:100%;height:100%;padding:0;border:1px solid var(--shb-l2);border-radius:8px;background:var(--dsw-alias-bg-layer-1,#fff);overflow:hidden;text-align:left;cursor:pointer;animation:shb-card-in .32s cubic-bezier(.2,.9,.25,1.06) backwards}
+.shb-dg-card:hover{border-color:color-mix(in srgb,var(--shb-live) 45%,var(--shb-l2))}
+.shb-dg-card[data-status="working"]{--shb-tint:8%;--shb-tone:var(--shb-live);border-color:color-mix(in srgb,var(--shb-live) 42%,transparent)}
+.shb-dg-card[data-status="waiting"]{--shb-tint:12%;--shb-tone:var(--shb-warn);border-color:color-mix(in srgb,var(--shb-warn) 58%,transparent)}
+.shb-dg-card[data-status="asked"]{--shb-tint:8%;--shb-tone:var(--shb-warn);border-color:color-mix(in srgb,var(--shb-warn) 46%,transparent)}
+.shb-dg-card[data-status="queued"]{--shb-tint:4%;--shb-tone:var(--shb-live);border-style:dashed;border-color:color-mix(in srgb,var(--shb-live) 45%,transparent)}
+.shb-dg-card[data-status="archived"],.shb-dg-card[data-status="missing"]{--shb-tint:0%;border-style:dashed;opacity:.72}
+/* This conversation: the accent edge, the way the Tasks graph marks its root. */
+.shb-dg-card[data-current="true"]{border-color:var(--shb-live);border-width:2px}
+.shb-dg-card[data-dim="true"]{opacity:.42}
+.shb-dg-card[data-focus="true"]{border-color:color-mix(in srgb,var(--shb-live) 55%,var(--shb-l2))}
+
+.shb-dg-top{flex:1;min-height:0;display:flex;flex-direction:column;gap:2px;padding:6px 9px 5px;overflow:hidden;background:color-mix(in srgb,var(--shb-tone,var(--shb-live)) var(--shb-tint,0%),var(--dsw-alias-bg-layer-1,#fff))}
+.shb-dg-head{flex:none;display:flex;align-items:center;gap:6px;height:15px;min-width:0}
+.shb-dg-where{flex:1;min-width:0;text-align:right;font:var(--dsw-font-xxxs-11,400 11px/15px system-ui);color:var(--dsw-alias-label-tertiary,inherit);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.shb-dg-where[data-current="true"]{color:var(--shb-live)}
+
+/* The state pill. It is the card's one strong colour, so a narrow card can be
+   read from its top-left corner alone. */
+.shb-dg-pill{flex:none;display:inline-flex;align-items:center;height:15px;padding:0 5px;border:1px solid var(--shb-l2);border-radius:4px;font:var(--dsw-font-xxxs-11,400 11px/13px system-ui);white-space:nowrap}
+.shb-dg-pill[data-status="working"]{color:var(--shb-live);border-color:color-mix(in srgb,var(--shb-live) 40%,transparent);background:color-mix(in srgb,var(--shb-live) 13%,transparent)}
+.shb-dg-pill[data-status="queued"]{color:var(--shb-live);border-color:color-mix(in srgb,var(--shb-live) 35%,transparent);border-style:dashed}
+.shb-dg-pill[data-status="waiting"]{color:var(--dsw-alias-state-warn-label,var(--shb-warn));border-color:color-mix(in srgb,var(--shb-warn) 50%,transparent);background:color-mix(in srgb,var(--shb-warn) 15%,transparent)}
+.shb-dg-pill[data-status="asked"]{color:var(--dsw-alias-state-warn-label,var(--shb-warn));border-color:color-mix(in srgb,var(--shb-warn) 40%,transparent)}
+.shb-dg-pill[data-status="archived"],.shb-dg-pill[data-status="missing"]{color:var(--dsw-alias-label-tertiary,inherit)}
+
+/* The name: two lines, so a long session title stays whole instead of
+   ellipsizing to two characters. */
+.shb-dg-name{flex:none;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;overflow-wrap:anywhere;font:var(--dsw-font-xxs-strong-12,600 12px/17px system-ui);color:var(--dsw-alias-label-primary,inherit)}
+/* What the session is carrying: the message it works on, the question it waits
+   on, or the newest thing another session said to it. */
+.shb-dg-preview{flex:none;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;overflow-wrap:anywhere;margin-top:2px;font-size:10px;line-height:13px;color:var(--dsw-alias-label-secondary,inherit)}
+.shb-dg-preview[data-empty="true"]{color:var(--dsw-alias-label-tertiary,inherit)}
+
+.shb-dg-bar{position:relative;flex:none;display:flex;align-items:center;gap:5px;height:22px;padding:0 8px;border-top:1px solid var(--shb-l2);background:var(--dsw-alias-bg-base,transparent);font:var(--dsw-font-xxxs-11,400 11px/16px system-ui);color:var(--dsw-alias-label-secondary,inherit);overflow:hidden}
+.shb-dg-activity{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.shb-dg-card[data-status="working"] .shb-dg-activity,.shb-dg-card[data-status="queued"] .shb-dg-activity{color:var(--shb-live)}
+.shb-dg-card[data-status="waiting"] .shb-dg-activity,.shb-dg-card[data-status="asked"] .shb-dg-activity{color:var(--dsw-alias-state-warn-label,var(--shb-warn))}
+.shb-dg-time{flex:none;font-family:var(--ds-font-family-code,monospace);font-size:10px;font-variant-numeric:tabular-nums;color:var(--dsw-alias-label-tertiary,inherit)}
+
+/* Working: a light band sweeps the bar, the same motion the conversation's
+   shimmer uses. Decoration only — the state word carries the information. */
+.shb-dg-bar[data-running="true"]::after{content:'';position:absolute;top:0;bottom:0;left:0;width:100%;background-image:linear-gradient(90deg,transparent 0%,color-mix(in srgb,var(--shb-live) 20%,transparent) 50%,transparent 100%);transform:translateX(-100%);animation:shb-bar-sweep 1.5s cubic-bezier(.33,0,.67,1) infinite;pointer-events:none}
+
+.shb-dg-legend{flex:none;display:flex;flex-wrap:wrap;gap:2px 12px;padding:6px 12px 8px;border-top:1px solid var(--shb-l1);color:var(--dsw-alias-label-tertiary,inherit);font:var(--dsw-font-xxxs-11,400 11px/16px system-ui)}
+.shb-dg-legend span{display:inline-flex;align-items:center;gap:5px;white-space:nowrap}
+.shb-dg-legend svg{overflow:visible}
 .shb-legend-line{fill:none;stroke:var(--dsw-alias-label-tertiary,#888);stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round}
 .shb-legend-line[data-state="live"]{stroke:var(--shb-live);stroke-dasharray:4 3}
-.shb-legend-line[data-state="waiting"]{stroke:var(--shb-warn);stroke-width:2}
+.shb-legend-line[data-state="waiting"]{stroke:var(--shb-warn);stroke-width:2;stroke-dasharray:4 3}
 
 /* empty and loading */
 .shb-empty{display:flex;flex-direction:column;align-items:center;gap:6px;padding:28px 18px;text-align:center;color:var(--dsw-alias-label-tertiary,inherit)}
@@ -1376,8 +1714,16 @@ window.__ModuleLoader__.load({
 @keyframes shb-spin{to{transform:rotate(360deg)}}
 @keyframes shb-flow{to{stroke-dashoffset:-11}}
 @keyframes shb-pulse{0%,100%{opacity:1}50%{opacity:.35}}
+/* A card ARRIVES: a small rise and scale-up with a slight overshoot, staggered
+   by the graph's inline delay, so a card that a poll adds reads as motion and
+   not as a repaint. Mount-only — the page's own poll never replays it. */
+@keyframes shb-card-in{from{opacity:0;transform:translateY(6px) scale(.965)}to{opacity:1;transform:none}}
+@keyframes shb-bar-sweep{0%{transform:translateX(-100%)}66.6667%,100%{transform:translateX(100%)}}
+/* Motion is decoration everywhere in this page: every state it draws is also
+   written in words and colour. */
 @media (prefers-reduced-motion: reduce){
-  .shb-dot svg,.shb-edge,.shb-pulse,.shb-icon-button svg{animation:none!important}
+  .shb-dot svg,.shb-dg-edge,.shb-dg-card,.shb-dg-bar::after,.shb-pulse,.shb-icon-button svg{animation:none!important}
+  .shb-dg-slot,.shb-dg-chip{transition:none!important}
 }
 `
 

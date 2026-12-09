@@ -20,9 +20,9 @@ The bundled `session-handoff` skill tells the agent how to write a self-containe
 A **Sessions** tab in the side card shows which sessions are working right now and which session handed work to which. If you have Better Sidebar it sits beside Files and Tasks; otherwise it is in DSH's right sidebar. Open it from the **+** menu.
 
 - **Filters:** Working, Linked, or All. Handoffs count from the last 24 hours, 7 days, or 30 days.
-- **Tree view:** each sender, with the sessions it handed work to nested beneath it.
-- **Map view:** the same links as arrows from sender to receiver.
-- **Handoff state:** a chip shows whether the receiver is *working on it*, has the message *queued*, or *asks for an answer*. Waiting is shown in amber on both sides: the session that asked, and the sender that *needs to answer*.
+- **Diagram view (default):** every session is a card and every handoff an arrow, a sender above the sessions it handed work to. Cards carry the state pill, the workspace, the name and the message or question in hand, over a bar with what the session is doing right now. Arrow colour and motion are the handoff's state: ink at rest, the accent with marching dashes while the receiver works, amber and heavier while it waits for an answer. A link that would pass behind a card is routed around it. The layout takes the card's width: one wide column when narrow, two or three when wide, and it scrolls rather than shrinking the type.
+- **List view:** the same handoffs as indented rows, for scanning a long tail.
+- **Handoff state:** a pill and the card's bar show whether the session is *working*, *waiting* for an answer, *needs to answer*, has a message *queued*, or is idle. Waiting is amber on both sides: the session that asked, and the sender that owes the answer.
 - **Session details:** select a session to see what it is doing now, the sessions it is linked to, and its handoff history. **Open session** switches to it.
 
 Earlier handoffs are read once from the session logs. New ones are added as they happen.

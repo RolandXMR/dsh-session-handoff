@@ -126,19 +126,20 @@ The trash keeps the newest 20 deletions and prunes older roots on the next delet
 
 For the user, the plugin adds a **Sessions** tab to the side card. It sits beside Files, Tasks, and Side chat when [dsh-better-sidebar](https://github.com/omdsh-dev/DSH-better-sidebar) is installed, and in DSH's own right sidebar otherwise. Open it from the side card's **+** menu. It shows two things at a glance: which sessions are working right now, and which session handed work to which.
 
-- **Header.** It shows how many sessions are working and how many questions are waiting for an answer. It also has the tree/map switch and Refresh.
+- **Header.** It shows how many sessions are working and how many questions are waiting for an answer. It also has the diagram/list switch and Refresh.
 - **Filters.**
   - **Working** (the default) shows sessions that are running, waiting for an answer, owe one, have a message queued, or have handed out work that is still running.
   - **Linked** shows sessions with a handoff in the chosen time window: 24 h, 7 d, or 30 d.
   - **All** shows every session that is not archived.
-- **Handoff tree.** Each sender is on top and the sessions it handed work to are nested beneath it, so `Design Plugin → RL/SFT Data → Merlin Slime Conversion` reads top to bottom.
-  - The chip at the end of a receiving row gives the state of that handoff: *working on it*, *queued*, *asks for an answer* (amber), or how many messages went that way.
-  - A session that has two senders, or sits in a loop, is listed again as *shown above* instead of being repeated in full.
-  - Sessions without handoffs follow under *No handoffs*.
+- **The diagram** (the default view). Every session is a card on a dotted canvas, and every handoff is an arrow between two cards, so `Design Plugin → RL/SFT Data → Merlin Slime Conversion` reads top to bottom.
+  - A card carries the session's state as a coloured pill, its workspace or *you are here*, its name, the message or question it is carrying, and a bar with what it is doing right now. The bar sweeps while the session works.
+  - A sender sits above the sessions it handed work to. A level of siblings sits side by side, and a group of sessions that share no handoff sits in a band of its own.
+  - Arrow colour and motion are the handoff's state. Ink at rest, the accent with marching dashes while the receiver works on it, amber and heavier while it waits for an answer. A label appears on a link only when there is something to say, or when the pointer is on one of its ends.
+  - An arrow that would pass behind a card is routed around it instead, along the edge of the cards, so every handoff stays traceable from sender to receiver.
+  - The layout follows the card's width: one wide column of cards in a narrow side card, two or three columns when the card is wide. A card never shrinks below the page's own type size; the canvas scrolls.
+  - Hover over a session to light up its links and fade the rest; hover over a link's label to see the counts in each direction and when the last handoff happened.
   - This conversation is marked.
-- **Handoff map.** The same links drawn left to right, from sender to receiver, scaled to fit the card.
-  - A moving dashed arrow means the receiver is working on the message. An amber arrow means the receiver asked the sender a question or for an approval.
-  - Hover over a session to highlight its links; hover over a chip to see the counts in each direction and when the last handoff happened.
+- **The list** (the other view). The same handoffs as indented rows: each sender with the sessions it handed work to nested beneath it, the state of each handoff at the end of the row, and sessions without handoffs under *No handoffs*. A session that has two senders, or sits in a loop, is listed again as *shown above*.
 - **Statuses.**
   - *Waiting for an answer* means a session asked its sender something and is waiting.
   - *Needs to answer* means the other side: the sender that owes the answer. It is amber too, so the session that has to act stands out.

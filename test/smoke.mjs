@@ -1094,4 +1094,61 @@ assert.ok(homedir())
   assert.match(result.error, /unloaded/)
 }
 
+// The diagram's geometry: cards never overlap, never leave the canvas, and no
+// arrow is drawn across a card. The layout is pure, so it can be pulled out of
+// the browser bundle and exercised here.
+{
+  const source = readFileSync(new URL('../client.js', import.meta.url), 'utf8')
+  const start = source.indexOf('    // ---- diagram geometry')
+  const end = source.indexOf('    // ---- icons')
+  assert.ok(start > 0 && end > start, 'the diagram geometry section is gone')
+  const geometry = new Function(`${source.slice(start, end)};
+    return { layoutDiagram, straightRoute, runsOverCard, needsRouting }`)()
+  const order = ['a', 'b', 'c', 'd', 'e', 'f']
+  const rank = id => order.indexOf(id)
+  const shapes = {
+    chain: [['a', 'b'], ['b', 'c']],
+    'fan out': [['a', 'b'], ['a', 'c'], ['a', 'd']],
+    loop: [['a', 'b'], ['b', 'a']],
+    'two roots': [['a', 'b'], ['c', 'd'], ['d', 'e']],
+    'skips a level': [['a', 'b'], ['b', 'c'], ['a', 'c']],
+  }
+  for (const [name, shape] of Object.entries(shapes)) {
+    const ids = [...new Set(shape.flat())]
+    const edges = shape.map(([src, dst]) => ({ src, dst }))
+    for (const width of [360, 460, 760]) {
+      const layout = geometry.layoutDiagram(ids, edges, rank, width)
+      const boxes = [...layout.boxes.entries()]
+      assert.equal(boxes.length, ids.length, `${name}: every session gets a card`)
+      for (const [id, box] of boxes) {
+        assert.ok(box.x >= 0 && box.x + box.w <= layout.width + 0.01, `${name} @${width}: ${id} leaves the canvas`)
+        assert.ok(box.y >= 0 && box.y + box.h <= layout.height + 0.01, `${name} @${width}: ${id} leaves the canvas`)
+      }
+      for (let i = 0; i < boxes.length; i += 1) {
+        for (let j = i + 1; j < boxes.length; j += 1) {
+          const [, left] = boxes[i]
+          const [, right] = boxes[j]
+          const overlaps = left.x < right.x + right.w && right.x < left.x + left.w
+            && left.y < right.y + right.h && right.y < left.y + left.h
+          assert.ok(!overlaps, `${name} @${width}: ${boxes[i][0]} and ${boxes[j][0]} overlap`)
+        }
+      }
+      const context = { boxes: boxes.map(([, box]) => box) }
+      for (const edge of edges) {
+        const from = layout.boxes.get(edge.src)
+        const to = layout.boxes.get(edge.dst)
+        // A handoff descends, except in a loop: the edge that closes a loop is
+        // the one arrow allowed to climb, and it is always routed.
+        assert.ok(to.y > from.y || geometry.needsRouting(from, to, context), `${name} @${width}: ${edge.src}->${edge.dst} is neither below its sender nor routed`)
+        // A plain arrow may only be used when it crosses no card; anything
+        // else has to take the routed form.
+        if (!geometry.needsRouting(from, to, context)) {
+          assert.ok(!geometry.runsOverCard(geometry.straightRoute(from, to).points, context.boxes, from, to),
+            `${name} @${width}: ${edge.src}->${edge.dst} is drawn across a card`)
+        }
+      }
+    }
+  }
+}
+
 console.log('smoke ok')
