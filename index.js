@@ -84,7 +84,7 @@ function createTools(ctx, config, ledger, exchanges) {
     }),
     tool({
       name: 'session_read',
-      description: 'Read the newest messages of another session, archived ones included, without waking it. Also shows your unfinished messages to it and its requests waiting for your answer.',
+      description: 'Read the newest messages of another session, archived ones included, without waking it. Also shows your unfinished messages to it, its requests waiting for your answer, and any reply this plugin could not deliver.',
       params: {
         session_id: { type: 'string', required: true, description: 'Id from session_list.' },
         max_messages: { type: 'integer', description: 'Default 10.' },

@@ -21,6 +21,7 @@ Six tools act on other top-level sessions. Messaging a session works like a suba
 - Short work that needs none of the user's attention: a subagent is lighter.
 - Work the user should be able to open and continue separately, work in another directory, or a session that already has the context: these tools.
 - A session that already exists: `session_list`, then `session_read` before you send anything.
+- Between top-level sessions, always `session_send`: `send_message` only reaches your own subagent tree and answers `subagent "…" is unavailable` for any other session.
 
 ## Send a task and get the result
 

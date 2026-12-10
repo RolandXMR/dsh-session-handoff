@@ -1298,4 +1298,95 @@ assert.ok(homedir())
   }
 }
 
+
+// A reload abandons the messages no caller is waiting on: the next load says so
+// instead of leaving that sender to wait for an answer that can never come.
+{
+  const file = join(home, 'session-handoff', 'inflight.json')
+  const before = delivered.length
+  const one = new Exchanges(ctx, readConfig({}), file)
+  const mark = disposers.length
+  one.install()
+  one.open({ messageId: 'm-reload', callerId: 'session-a', targetId: 'session-b', targetTitle: 'Beta', text: 'long job', hop: 1, notify: true, includeSteps: false, acceptRequests: true })
+  await tick()
+  assert.equal(existsSync(file), false, 'an exchange alone writes nothing')
+  for (const dispose of disposers.splice(mark).reverse()) dispose()
+  assert.ok(existsSync(file), 'unloading records the abandoned message')
+  const two = new Exchanges(ctx, readConfig({}), file)
+  two.install()
+  await tick()
+  const notice = delivered.slice(before).map(item => contentText(item.m.content)).find(text => text.startsWith('[Notice from session "Beta" (session-b)'))
+  assert.ok(notice !== undefined, 'the sender is told the reload abandoned its message')
+  assert.match(notice, /was reloaded before that session finished/)
+  assert.match(notice, /- "long job" \(queued since \d{4}-\d\d-\d\dT/)
+  assert.equal(existsSync(file), false, 'the record is cleared once announced')
+}
+
+// A prompt kept for the sender goes to the user when the sender's turn ends,
+// instead of leaving the target waiting for an answer nobody will send.
+{
+  const hooks3 = {}
+  const posted = []
+  const sender = { status: 'idle', session: {}, followup: m => posted.push(m), steer: m => posted.push(m) }
+  const ctx3 = {
+    on: (name, fn, prepend) => { (hooks3[name] ??= [])[prepend ? 'unshift' : 'push'](fn) },
+    effect: fn => { fn() },
+    get: name => (name === 'sessionController' ? { resolveAgent: async () => ({ agent: sender }) } : name === 'sessions' ? { flush: async () => true } : undefined),
+  }
+  const emit3 = (name, ...args) => { for (const fn of hooks3[name] ?? []) fn(...args) }
+  const held = new Exchanges(ctx3, readConfig({}))
+  held.install()
+  held.open({ messageId: 'm-hold', callerId: 'caller-h', targetId: 'target-h', targetTitle: 'Held', text: 'go', hop: 1, notify: true, includeSteps: false, acceptRequests: true })
+  emit3('agent/inbox/claimed', { message: { id: 'm-hold' }, turn: 1 })
+  let reachedUser = false
+  const approval = hooks3['approval/request'][0]({ agent: { id: 'target-h' }, toolName: 'bash' },
+    async () => { reachedUser = true; return 'rejected' })
+  await tick()
+  assert.equal(reachedUser, false, 'held for the sender while its turn runs')
+  emit3('session/event', { id: 'caller-h' }, { type: 'turn/end', data: { turn: 4, reason: { kind: 'completed' } } })
+  await tick()
+  assert.equal(reachedUser, true, 'the sender stopped, so the user answers')
+  assert.equal(await approval, 'rejected')
+}
+
+// An idle status while the Host still runs a turn does not end the exchange;
+// and a reply no message could carry is found by session_read instead of lost.
+{
+  const stopped = []
+  const hooks4 = {}
+  const sender = { status: 'idle', session: {}, followup: m => stopped.push(m), steer: m => stopped.push(m) }
+  const ctx4 = {
+    on: (name, fn, prepend) => { (hooks4[name] ??= [])[prepend ? 'unshift' : 'push'](fn) },
+    effect: fn => { fn() },
+    get: name => (name === 'sessionController'
+      ? { resolveAgent: async () => ({ agent: sender }), state: async () => ({ running: true, queue: [] }) }
+      : name === 'sessions' ? { flush: async () => true } : undefined),
+  }
+  const busy = new Exchanges(ctx4, readConfig({}))
+  busy.install()
+  busy.open({ messageId: 'm-busy', callerId: 'caller-b', targetId: 'target-b', targetTitle: 'Busy', text: 'go', hop: 1, notify: true, includeSteps: false, acceptRequests: true })
+  hooks4['agent/inbox/claimed'][0]({ message: { id: 'm-busy' }, turn: 1 })
+  hooks4['agent/status'][0]({ agent: { id: 'target-b' }, status: 'idle' })
+  await tick()
+  assert.equal(stopped.length, 0, 'a transient idle does not report half a turn as the answer')
+
+  // The end-to-end path: this plugin's own send, a reply nothing can deliver.
+  const send = tools.get('session_send').def
+  const keptFollowup = A.followup
+  A.followup = () => { throw new Error('that session is gone') }
+  await tick(1100)
+  const sent = await send.execute({ session_id: 'session-e', text: 'a reply that cannot be delivered' }, { agent: A })
+  assert.ok(sent.status === 'queued' || sent.status === 'running', `sent status ${sent.status}`)
+  const E5 = agents['session-e']
+  emit('agent/inbox/claimed', { agent: E5, message: { id: sent.messageId }, turn: 9 })
+  emit('session/event', { id: 'session-e' }, { type: 'assistant/message', data: { turn: 9, message: { content: [{ type: 'text', text: 'the answer that would have been lost' }] } } })
+  emit('session/event', { id: 'session-e' }, { type: 'turn/end', data: { turn: 9, reason: { kind: 'completed' } } })
+  await tick(1400)
+  A.followup = keptFollowup
+  const read = await tools.get('session_read').def.execute({ session_id: 'session-e' }, { agent: A })
+  assert.equal(read.missedReplies?.length, 1, 'the undeliverable reply is kept')
+  assert.equal(read.missedReplies[0].response, 'the answer that would have been lost')
+  assert.match(read.missedNote, /could not deliver/)
+}
+
 console.log('smoke ok')
