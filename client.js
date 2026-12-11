@@ -22,8 +22,9 @@
  * - Activity: a day-grouped feed, newest first, of sessions creating,
  *   messaging, replying to, asking, answering, commanding, archiving, and
  *   deleting one another, from the Host's activity log (backfilled from the
- *   transcript history). Names open the same window; the bottom strip scopes
- *   it to all sessions or this conversation.
+ *   transcript history). Tinted count tiles on top show or hide each kind,
+ *   like the Memory card's Activity. Names open the same window; the bottom
+ *   strip scopes it to all sessions or this conversation.
  *
  * Without Better Sidebar the same view registers as a tab of DSH's own right
  * sidebar. Data comes from the Host route `api/session-handoff/board`,
@@ -202,6 +203,21 @@ window.__ModuleLoader__.load({
         'act.emptyHint': 'Each time a session creates another, sends it a message, gets its reply, or answers its question, the step is recorded here, newest first.',
         'act.today': 'Today',
         'act.yesterday': 'Yesterday',
+        'act.filter.label': 'Show these kinds',
+        'act.filter.send': 'Messages',
+        'act.filter.reply': 'Replies',
+        'act.filter.ask': 'Requests',
+        'act.filter.create': 'Created',
+        'act.filter.manage': 'Manage',
+        'act.filter.sendHint': 'Messages one session sent another',
+        'act.filter.replyHint': 'Replies, failed tasks, and stopped tasks',
+        'act.filter.askHint': 'Approvals and questions, and their answers',
+        'act.filter.createHint': 'Sessions another session created',
+        'act.filter.manageHint': 'Model, permission, compact, archive, unarchive, delete',
+        'act.filter.hide': 'click to hide',
+        'act.hiddenCount': '{count} hidden',
+        'act.filter.show': 'click to show',
+        'act.filtered': 'Every kind with activity here is hidden. Click a count above to show it again.',
       },
       zh: {
         'title': '会话',
@@ -358,6 +374,21 @@ window.__ModuleLoader__.load({
         'act.emptyHint': '一个会话创建另一个会话、给它发消息、收到它的回复或答复它的问题时，每一步都会记录在这里，最新的在最上面。',
         'act.today': '今天',
         'act.yesterday': '昨天',
+        'act.filter.label': '显示这些类型',
+        'act.filter.send': '消息',
+        'act.filter.reply': '回复',
+        'act.filter.ask': '请求',
+        'act.filter.create': '创建',
+        'act.filter.manage': '管理',
+        'act.filter.sendHint': '会话之间发出的消息',
+        'act.filter.replyHint': '回复、失败和中止的任务',
+        'act.filter.askHint': '批准请求、提问，以及它们的答复',
+        'act.filter.createHint': '由其他会话创建的会话',
+        'act.filter.manageHint': '切换模型、权限，压缩、归档、取消归档、删除',
+        'act.filter.hide': '点击隐藏',
+        'act.hiddenCount': '已隐藏 {count} 条',
+        'act.filter.show': '点击显示',
+        'act.filtered': '这里有动态的类型都被隐藏了，点上面的数字可以重新显示。',
       },
     }
 
@@ -456,6 +487,7 @@ window.__ModuleLoader__.load({
     /** The view the reader last chose, and how far the Activity view has been read. */
     const VIEW_KEY = 'dsh-session-handoff:view'
     const SEEN_KEY = 'dsh-session-handoff:activity-seen'
+    const HIDDEN_KEY = 'dsh-session-handoff:activity-hidden'
 
     function readStored(key) {
       try { return window.localStorage.getItem(key) } catch { return null }
@@ -1766,7 +1798,8 @@ window.__ModuleLoader__.load({
     function activityTone(item) {
       if (item.kind === 'reply') return item.status === 'failed' ? 'error' : item.status === 'cancelled' ? 'muted' : 'done'
       if (item.kind === 'request') return 'warn'
-      if (item.kind === 'create' || item.kind === 'send') return 'live'
+      if (item.kind === 'create') return 'ok'
+      if (item.kind === 'send') return 'live'
       if (item.kind === 'delete') return 'error'
       if (item.kind === 'archive' || item.kind === 'unarchive') return 'muted'
       return 'neutral'
@@ -1828,13 +1861,21 @@ window.__ModuleLoader__.load({
       const here = id === currentId
       const tip = here ? `${name} · ${t('act.you')}` : name
       if (session?.known !== true) return h('span', { className: 'shb-act-name', 'data-gone': 'true', title: tip }, name)
-      return h('button', {
-        type: 'button',
+      // A span, not a button: a button is laid out as one unbreakable box, so a
+      // long name would jump to the next line whole instead of wrapping.
+      return h('span', {
+        role: 'button',
+        tabIndex: 0,
         className: 'shb-act-name',
         'data-current': here ? 'true' : undefined,
         title: tip,
         'aria-haspopup': 'dialog',
         onClick: event => onPick(id, event.currentTarget),
+        onKeyDown: (event) => {
+          if (event.key !== 'Enter' && event.key !== ' ') return
+          event.preventDefault()
+          onPick(id, event.currentTarget)
+        },
       }, name)
     }
 
@@ -1853,6 +1894,53 @@ window.__ModuleLoader__.load({
       return chips
     }
 
+    /** The filter tiles, in reading order: what a row is about, five kinds a reader can tell apart. */
+    const ACT_FILTERS = ['send', 'reply', 'ask', 'create', 'manage']
+
+    const FILTER_ICON = {
+      send: ACT_ICON.send,
+      reply: ACT_ICON.reply,
+      ask: ACT_ICON.request,
+      create: ACT_ICON.create,
+      manage: ACT_ICON.command,
+    }
+
+    /** Which tile a row counts under. */
+    function filterOf(item) {
+      switch (item.kind) {
+        case 'send': return 'send'
+        case 'reply': return 'reply'
+        case 'request':
+        case 'answer': return 'ask'
+        case 'create': return 'create'
+        default: return 'manage'
+      }
+    }
+
+    function readHidden() {
+      try {
+        const list = JSON.parse(readStored(HIDDEN_KEY) ?? '[]')
+        return new Set(Array.isArray(list) ? list.filter(kind => ACT_FILTERS.includes(kind)) : [])
+      } catch { return new Set() }
+    }
+
+    /** One kind of activity: a tinted tile with its count that also shows or hides that kind. */
+    function FilterTile({ kind, count, shown, onToggle, t }) {
+      const Glyph = FILTER_ICON[kind]
+      return h('button', {
+        type: 'button',
+        className: 'shb-stat',
+        'data-kind': kind,
+        'data-off': shown ? undefined : 'true',
+        'data-empty': count === 0 ? 'true' : undefined,
+        'aria-pressed': shown ? 'true' : 'false',
+        title: `${t(`act.filter.${kind}`)} \u2014 ${t(`act.filter.${kind}Hint`)} \u00b7 ${t(shown ? 'act.filter.hide' : 'act.filter.show')}`,
+        onClick: () => onToggle(kind),
+      },
+      h('span', { className: 'shb-stat-top' }, h(Glyph), h('span', { className: 'shb-stat-count' }, String(count))),
+      h('span', { className: 'shb-stat-label' }, t(`act.filter.${kind}`)))
+    }
+
     /**
      * The Activity view: a timeline of what sessions did to each other — one
      * created another, sent it a message, got its reply, answered its
@@ -1863,14 +1951,28 @@ window.__ModuleLoader__.load({
     function ActivityView({ model, items, t, now, currentId, onPick }) {
       const [scope, setScope] = useState('all')
       const [shown, setShown] = useState(ACT_PAGE)
+      const [hidden, setHidden] = useState(readHidden)
       // Rows already on screen when the view opened do not animate in; only the
       // ones a poll brings do, so new activity reads as arriving.
       const seen = useRef(null)
       if (seen.current === null) seen.current = new Set(items.map(item => item.id))
-      useEffect(() => { setShown(ACT_PAGE) }, [scope])
-      const visible = useMemo(() => (scope === 'here' && currentId !== null
+      useEffect(() => { setShown(ACT_PAGE) }, [scope, hidden])
+      const scoped = useMemo(() => (scope === 'here' && currentId !== null
         ? items.filter(item => item.from === currentId || item.to === currentId)
         : items), [items, scope, currentId])
+      const counts = useMemo(() => {
+        const total = Object.fromEntries(ACT_FILTERS.map(kind => [kind, 0]))
+        for (const item of scoped) total[filterOf(item)] += 1
+        return total
+      }, [scoped])
+      const visible = useMemo(() => (hidden.size === 0 ? scoped : scoped.filter(item => !hidden.has(filterOf(item)))), [scoped, hidden])
+      const toggle = kind => setHidden((previous) => {
+        const next = new Set(previous)
+        if (next.has(kind)) next.delete(kind)
+        else next.add(kind)
+        writeStored(HIDDEN_KEY, JSON.stringify([...next]))
+        return next
+      })
       const page = visible.slice(0, shown)
       const groups = []
       for (const item of page) {
@@ -1889,14 +1991,18 @@ window.__ModuleLoader__.load({
       const name = (id, title) => h(ActName, { id, title, model, t, currentId, onPick })
 
       return h('div', { className: 'shb-act' },
+        scoped.length === 0 ? null : h('div', { className: 'shb-act-filters', role: 'group', 'aria-label': t('act.filter.label') },
+          ACT_FILTERS.map(kind => h(FilterTile, { key: kind, kind, count: counts[kind], shown: !hidden.has(kind), onToggle: toggle, t }))),
         h('div', { className: 'shb-act-scroll' },
-          visible.length === 0
+          scoped.length === 0
             ? h('div', { className: 'shb-empty' },
               h('p', null, t(scope === 'here' ? 'act.emptyHere' : 'act.empty')),
               h('p', { className: 'shb-empty-hint' }, t('act.emptyHint')))
+            : visible.length === 0
+              ? h('p', { className: 'shb-act-filtered' }, t('act.filtered'))
             : h(React.Fragment, null,
               groups.map(group => h('section', { key: group.label, className: 'shb-act-day' },
-                h('h4', { className: 'shb-act-day-head' }, group.label),
+                h('h4', { className: 'shb-act-day-head' }, group.label, h('span', { className: 'shb-act-day-count' }, String(group.items.length))),
                 h('ol', { className: 'shb-act-list' }, group.items.map(item => {
                   const Glyph = ACT_ICON[item.kind] ?? ACT_ICON.command
                   const chips = activityChips(item, t)
@@ -1910,14 +2016,13 @@ window.__ModuleLoader__.load({
                   },
                   h('span', { className: 'shb-act-icon' }, h(Glyph)),
                   h('div', { className: 'shb-act-main' },
-                    h('div', { className: 'shb-act-head' },
-                      h('span', { className: 'shb-act-text' },
-                        h(Phrase, {
-                          text: t(activityKey(item), { from: '\u0001', to: '\u0002' }),
-                          from: name(item.from, item.fromTitle),
-                          to: name(item.to, item.toTitle),
-                        })),
-                      h('time', { className: 'shb-act-time', dateTime: new Date(item.time).toISOString(), title: absoluteTime(item.time) }, rowTime(item.time, now, t))),
+                    h('div', { className: 'shb-act-text' },
+                      h('time', { className: 'shb-act-time', dateTime: new Date(item.time).toISOString(), title: absoluteTime(item.time) }, rowTime(item.time, now, t)),
+                      h(Phrase, {
+                        text: t(activityKey(item), { from: '\u0001', to: '\u0002' }),
+                        from: name(item.from, item.fromTitle),
+                        to: name(item.to, item.toTitle),
+                      })),
                     chips.length === 0 ? null : h('div', { className: 'shb-act-chips' }, chips.map(chip => h('span', {
                       key: chip.key,
                       className: `shb-act-chip${chip.mono ? ' shb-mono' : ''}`,
@@ -1932,7 +2037,8 @@ window.__ModuleLoader__.load({
                   t('act.more', { count: Math.min(ACT_PAGE, visible.length - page.length) }))
                 : null)),
         h('div', { className: 'shb-dg-foot' },
-          h('span', { className: 'shb-act-count' }, plural(t, 'act.count', visible.length)),
+          h('span', { className: 'shb-act-count' }, plural(t, 'act.count', visible.length),
+            scoped.length > visible.length ? ` \u00b7 ${t('act.hiddenCount', { count: scoped.length - visible.length })}` : null),
           scopeControl))
     }
 
@@ -2144,7 +2250,7 @@ window.__ModuleLoader__.load({
     // only for a handoff that waits for an answer.
 
     const CSS = `
-.shb-root{--shb-live:var(--dsw-alias-state-business-primary,var(--dsw-alias-brand-primary,#3b82f6));--shb-warn:var(--dsw-alias-state-warn-primary,#d99a06);--shb-done:var(--dsw-alias-state-done-primary,var(--dsw-alias-button-info-fill,#5b6cff));--shb-l1:var(--dsw-alias-border-l1,rgba(127,127,127,.12));--shb-l2:var(--dsw-alias-border-l2,rgba(127,127,127,.2));flex:1;min-width:0;min-height:0;height:100%;display:flex;flex-direction:column;overflow:hidden;color:var(--dsw-alias-label-primary,inherit);font:var(--dsw-font-xxs-12,400 12px/18px system-ui);-webkit-font-smoothing:antialiased;container-type:inline-size;container-name:shb}
+.shb-root{--shb-live:var(--dsw-alias-state-business-primary,var(--dsw-alias-brand-primary,#3b82f6));--shb-warn:var(--dsw-alias-state-warn-primary,#d99a06);--shb-done:var(--dsw-alias-state-done-primary,var(--dsw-alias-button-info-fill,#5b6cff));--shb-ok:var(--dsw-alias-state-success-primary,#1f9d55);--shb-l1:var(--dsw-alias-border-l1,rgba(127,127,127,.12));--shb-l2:var(--dsw-alias-border-l2,rgba(127,127,127,.2));flex:1;min-width:0;min-height:0;height:100%;display:flex;flex-direction:column;overflow:hidden;color:var(--dsw-alias-label-primary,inherit);font:var(--dsw-font-xxs-12,400 12px/18px system-ui);-webkit-font-smoothing:antialiased;container-type:inline-size;container-name:shb}
 .shb-root *,.shb-root *::before,.shb-root *::after{box-sizing:border-box}
 .shb-root button{font:inherit;color:inherit}
 .shb-root :focus-visible{outline:2px solid var(--dsw-alias-interactive-bg-hover-accent,var(--shb-live));outline-offset:-1px}
@@ -2337,40 +2443,61 @@ window.__ModuleLoader__.load({
    Each row is a glyph in its tone, one sentence with both sessions named, the
    time on the right, then where the step stands and what it said. */
 .shb-act{flex:1;min-width:0;min-height:0;display:flex;flex-direction:column}
+.shb-act-filters{flex:none;display:flex;align-items:stretch;gap:6px;padding:10px 14px;border-bottom:1px solid var(--shb-l1)}
+.shb-root .shb-stat{--shb-tone:var(--dsw-alias-label-tertiary,#888);flex:1 1 0;min-width:0;display:flex;flex-direction:column;align-items:flex-start;gap:1px;padding:6px 8px;border:1px solid color-mix(in srgb,var(--shb-tone) 34%,var(--shb-l1));border-radius:8px;background:color-mix(in srgb,var(--shb-tone) 9%,transparent);cursor:pointer;text-align:left;transition:background .12s ease,border-color .12s ease,opacity .12s ease}
+.shb-root .shb-stat:hover{background:color-mix(in srgb,var(--shb-tone) 16%,transparent)}
+.shb-stat[data-kind="send"]{--shb-tone:var(--shb-live)}
+.shb-stat[data-kind="reply"]{--shb-tone:var(--shb-done)}
+.shb-stat[data-kind="ask"]{--shb-tone:var(--shb-warn)}
+.shb-stat[data-kind="create"]{--shb-tone:var(--shb-ok)}
+.shb-stat-top{display:flex;align-items:center;gap:5px;min-width:0}
+.shb-stat-top svg{flex:none;color:var(--shb-tone)}
+.shb-stat-count{font:var(--dsw-font-xs-strong-14,600 14px/20px system-ui);font-variant-numeric:tabular-nums;color:var(--dsw-alias-label-primary,inherit)}
+.shb-stat-label{max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font:var(--dsw-font-xxxs-11,400 11px/14px system-ui);line-height:14px;color:var(--dsw-alias-label-secondary,inherit)}
+.shb-root .shb-stat[data-off="true"]{border-color:var(--shb-l1);background:transparent}
+.shb-stat[data-off="true"] svg{opacity:.4}
+.shb-stat[data-off="true"] .shb-stat-count,.shb-stat[data-off="true"] .shb-stat-label{color:var(--dsw-alias-label-tertiary,inherit);text-decoration:line-through;text-decoration-color:color-mix(in srgb,currentColor 50%,transparent)}
+.shb-stat[data-empty="true"]{opacity:.5}
+.shb-act-filtered{margin:16px 14px;padding:14px 16px;border:1px dashed var(--shb-l2);border-radius:8px;color:var(--dsw-alias-label-tertiary,inherit);font:400 13px/19px system-ui}
 .shb-act-scroll{flex:1;min-height:0;overflow-x:hidden;overflow-y:auto;overscroll-behavior:contain;padding:0 0 20px;scrollbar-width:thin}
-.shb-act-day-head{position:sticky;top:0;z-index:1;margin:0;padding:10px 14px 6px;background:var(--dsw-alias-bg-base,#fff);font:var(--dsw-font-xxxs-strong-11,600 11px/16px system-ui);color:var(--dsw-alias-label-secondary,inherit)}
-.shb-act-list{list-style:none;margin:0;padding:2px 14px 4px}
-.shb-act-item{position:relative;display:flex;gap:10px;padding:0 0 14px}
-/* The thread between one glyph and the next. */
-.shb-act-item:not(:last-child)::before{content:'';position:absolute;left:11.5px;top:26px;bottom:2px;width:1px;background:var(--shb-l1)}
+.shb-act-day-head{position:sticky;top:0;z-index:1;display:flex;align-items:baseline;gap:6px;margin:0;padding:12px 14px 8px;background:var(--dsw-alias-bg-base,#fff);font:var(--dsw-font-xxs-strong-12,600 12px/16px system-ui);line-height:16px;color:var(--dsw-alias-label-primary,inherit)}
+.shb-act-day-count{font-weight:400;font-variant-numeric:tabular-nums;color:var(--dsw-alias-label-tertiary,inherit)}
+.shb-act-list{list-style:none;margin:0;padding:2px 14px 6px}
+.shb-act-item{position:relative;display:flex;gap:10px;padding:0 0 18px}
+.shb-act-item:not(:last-child)::before{content:'';position:absolute;left:11.5px;top:28px;bottom:4px;width:1px;background:var(--shb-l1)}
 .shb-act-item[data-fresh="true"]{animation:shb-act-in .38s cubic-bezier(.2,.9,.25,1.04) backwards}
 .shb-act-icon{flex:none;display:flex;align-items:center;justify-content:center;width:24px;height:24px;border-radius:50%;border:1px solid var(--shb-l2);background:var(--dsw-alias-bg-base,transparent);color:var(--dsw-alias-label-tertiary,inherit)}
 .shb-act-item[data-tone="live"] .shb-act-icon{color:var(--shb-live);border-color:color-mix(in srgb,var(--shb-live) 35%,transparent);background:color-mix(in srgb,var(--shb-live) 8%,var(--dsw-alias-bg-base,#fff))}
+.shb-act-item[data-tone="ok"] .shb-act-icon{color:var(--shb-ok);border-color:color-mix(in srgb,var(--shb-ok) 38%,transparent);background:color-mix(in srgb,var(--shb-ok) 8%,var(--dsw-alias-bg-base,#fff))}
 .shb-act-item[data-tone="done"] .shb-act-icon{color:var(--shb-done);border-color:color-mix(in srgb,var(--shb-done) 35%,transparent);background:color-mix(in srgb,var(--shb-done) 8%,var(--dsw-alias-bg-base,#fff))}
 .shb-act-item[data-tone="warn"] .shb-act-icon{color:var(--dsw-alias-state-warn-label,var(--shb-warn));border-color:color-mix(in srgb,var(--shb-warn) 45%,transparent);background:color-mix(in srgb,var(--shb-warn) 10%,var(--dsw-alias-bg-base,#fff))}
 .shb-act-item[data-tone="error"] .shb-act-icon{color:var(--dsw-alias-state-error-primary,#d33);border-color:color-mix(in srgb,var(--dsw-alias-state-error-primary,#d33) 35%,transparent);background:color-mix(in srgb,var(--dsw-alias-state-error-primary,#d33) 7%,var(--dsw-alias-bg-base,#fff))}
 .shb-act-item[data-tone="neutral"] .shb-act-icon{color:var(--dsw-alias-label-secondary,inherit)}
 .shb-act-main{flex:1;min-width:0;padding-top:2px}
-.shb-act-head{display:flex;align-items:flex-start;gap:8px}
-.shb-act-text{flex:1;min-width:0;line-height:19px;color:var(--dsw-alias-label-secondary,inherit);overflow-wrap:anywhere}
-/* .shb-root button would reset the weight and colour, so these rules carry the root. */
-.shb-root .shb-act-name{display:inline;padding:0;border:0;background:transparent;font:var(--dsw-font-xxs-strong-12,600 12px/18px system-ui);color:var(--dsw-alias-label-primary,inherit);text-align:left;cursor:pointer;overflow-wrap:anywhere}
+.shb-act-text{font:400 13px/20px system-ui;color:var(--dsw-alias-label-secondary,inherit);overflow-wrap:anywhere}
+.shb-act-text::after{content:'';display:table;clear:both}
+.shb-root .shb-act-name{display:inline;padding:0;border:0;background:transparent;font:600 13px/20px system-ui;color:var(--dsw-alias-label-primary,inherit);text-align:left;cursor:pointer;overflow-wrap:anywhere}
 .shb-root .shb-act-name:hover{text-decoration:underline;text-underline-offset:2px}
 .shb-root .shb-act-name[data-current="true"]{color:var(--shb-live)}
 .shb-root .shb-act-name[data-gone="true"]{cursor:default;color:var(--dsw-alias-label-tertiary,inherit);text-decoration:line-through;text-decoration-color:color-mix(in srgb,currentColor 45%,transparent)}
-.shb-act-time{flex:none;padding-top:1px;font-family:var(--ds-font-family-code,monospace);font-size:10px;line-height:18px;font-variant-numeric:tabular-nums;color:var(--dsw-alias-label-tertiary,inherit);white-space:nowrap}
-.shb-act-chips{display:flex;flex-wrap:wrap;gap:4px;margin-top:4px}
-.shb-act-chip{display:inline-flex;align-items:center;gap:4px;max-width:100%;height:18px;padding:0 6px;border:1px solid var(--shb-l2);border-radius:4px;font:var(--dsw-font-xxxs-11,400 11px/16px system-ui);color:var(--dsw-alias-label-secondary,inherit);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.shb-act-chip.shb-mono{font-size:10.5px}
+.shb-act-time{float:right;margin-left:10px;font:400 11px/20px system-ui;font-variant-numeric:tabular-nums;color:var(--dsw-alias-label-tertiary,inherit);white-space:nowrap}
+.shb-act-chips{display:flex;flex-wrap:wrap;gap:4px;margin-top:5px}
+.shb-act-chip{display:inline-flex;align-items:center;gap:4px;max-width:100%;height:20px;padding:0 7px;border:1px solid var(--shb-l2);border-radius:5px;font:var(--dsw-font-xxxs-11,400 11px/16px system-ui);color:var(--dsw-alias-label-secondary,inherit);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.shb-act-chip.shb-mono{font-size:11px}
 .shb-act-chip[data-state="running"],.shb-act-chip[data-state="queued"]{color:var(--shb-live);border-color:color-mix(in srgb,var(--shb-live) 40%,transparent);background:color-mix(in srgb,var(--shb-live) 9%,transparent)}
 .shb-act-chip[data-state="queued"]{border-style:dashed;background:transparent}
 .shb-act-chip[data-state="completed"],.shb-act-chip[data-state="answered"]{color:var(--shb-done);border-color:color-mix(in srgb,var(--shb-done) 35%,transparent)}
 .shb-act-chip[data-state="failed"],.shb-act-chip[data-state="partial"]{color:var(--dsw-alias-state-error-primary,#d33);border-color:color-mix(in srgb,var(--dsw-alias-state-error-primary,#d33) 35%,transparent)}
 .shb-act-chip[data-state="waiting"]{color:var(--dsw-alias-state-warn-label,var(--shb-warn));border-color:color-mix(in srgb,var(--shb-warn) 50%,transparent);background:color-mix(in srgb,var(--shb-warn) 12%,transparent)}
 .shb-act-chip[data-state="cancelled"],.shb-act-chip[data-state="oneWay"]{color:var(--dsw-alias-label-tertiary,inherit)}
-.shb-act-item .shb-quote{margin-top:5px;-webkit-line-clamp:2}
-.shb-act-re{margin-top:3px;display:-webkit-box;-webkit-line-clamp:1;-webkit-box-orient:vertical;overflow:hidden;overflow-wrap:anywhere}
+.shb-act-item .shb-quote{margin-top:7px;padding:0 0 0 10px;border-left-color:color-mix(in srgb,var(--dsw-alias-label-tertiary,#888) 35%,transparent);font:400 12.5px/19px system-ui;color:var(--dsw-alias-label-secondary,inherit);-webkit-line-clamp:2}
+.shb-act-item[data-tone="live"] .shb-quote{border-left-color:color-mix(in srgb,var(--shb-live) 45%,transparent)}
+.shb-act-item[data-tone="done"] .shb-quote{border-left-color:color-mix(in srgb,var(--shb-done) 45%,transparent)}
+.shb-act-item[data-tone="warn"] .shb-quote{border-left-color:color-mix(in srgb,var(--shb-warn) 55%,transparent)}
+.shb-act-item[data-tone="error"] .shb-quote{border-left-color:color-mix(in srgb,var(--dsw-alias-state-error-primary,#d33) 45%,transparent)}
+.shb-act-re{margin-top:4px;font-size:11.5px;display:-webkit-box;-webkit-line-clamp:1;-webkit-box-orient:vertical;overflow:hidden;overflow-wrap:anywhere}
 .shb-act-more{display:block;margin:4px auto 0}
+@container shb (max-width:340px){.shb-act-filters{gap:4px;padding:8px 12px}.shb-root .shb-stat{align-items:center;padding:6px 4px}.shb-stat-label{display:none}}
 .shb-act-count{flex:1;min-width:0;color:var(--dsw-alias-label-tertiary,inherit);font:var(--dsw-font-xxxs-11,400 11px/16px system-ui);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .shb-segment button:disabled{opacity:.45;cursor:default}
 
