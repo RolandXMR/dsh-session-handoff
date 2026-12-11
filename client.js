@@ -2,14 +2,14 @@
  * dsh-session-handoff — browser half: the Sessions side card.
  *
  * A "Sessions" tab in Better Sidebar's side card (beside Files, Tasks, and
- * Side chat), drawn in the same language as its Tasks tab. It answers two
- * questions at a glance: which sessions are working right now, and which
- * session handed work to which. A second view lists what happened between
- * them.
+ * Side chat). It answers two questions at a glance: which sessions are
+ * working right now, and which session handed work to which. A second view
+ * lists what happened between them. It is built from the same kit as the
+ * Memory card (dsh-session-memory), so the two read as one family; its
+ * diagram keeps the scale of Better Sidebar's Tasks graph.
  *
- * - Header: the Map / Activity switch (a dot marks unseen activity), how many
- *   sessions work or wait for an answer, how many cards the diagram draws,
- *   and refresh.
+ * - Header: the Map / Activity tabs (a dot marks unseen activity), how many
+ *   sessions work or wait for an answer, and refresh.
  * - The strip at the bottom: the legend and how far back handoffs count.
  * - The diagram: every session is a card, a sender above the sessions it
  *   handed work to, and every handoff an arrow whose colour and motion carry
@@ -23,13 +23,15 @@
  *   messaging, replying to, asking, answering, commanding, archiving, and
  *   deleting one another, from the Host's activity log (backfilled from the
  *   transcript history). Tinted count tiles on top show or hide each kind,
- *   like the Memory card's Activity. Names open the same window; the bottom
- *   strip scopes it to all sessions or this conversation.
+ *   as in the Memory card's Activity. Names open the same window; the bottom
+ *   strip counts the rows and scopes them to all sessions or this
+ *   conversation.
  *
  * Without Better Sidebar the same view registers as a tab of DSH's own right
  * sidebar. Data comes from the Host route `api/session-handoff/board`,
  * polled while the tab is visible. Plain React without JSX, so the bundle
- * needs no build step; every color is a --dsw-* theme token.
+ * needs no build step; every colour is a --dsw-* theme token and the type
+ * follows DSH's own font.
  */
 window.__ModuleLoader__.load({
   id: 'dsh-session-handoff',
@@ -38,6 +40,248 @@ window.__ModuleLoader__.load({
     const { createPortal } = require('react-dom')
     const h = React.createElement
     const { useState, useEffect, useMemo, useRef, useCallback, useLayoutEffect } = React
+
+    /** This card's prefix for class names and custom properties. */
+    const P = 'shb'
+
+    // ==== side-card kit: begin ====================================================
+    //
+    // The look the Memory card (dsh-session-memory) and the Sessions card
+    // (dsh-session-handoff) share: one type scale, one set of colours, and the
+    // parts both cards are built from — the header with its view tabs, icon
+    // buttons, segments, count tiles, the day-grouped timeline, chips, quotes,
+    // the foot strip, buttons, and the empty and loading states.
+    //
+    // This block is the same text in both plugins, byte for byte. Change it in
+    // both, or the two cards drift apart again. It is copied rather than
+    // imported because each plugin ships one browser file with no build step
+    // and must work without the other installed.
+    //
+    // Class names and custom properties are written `kit-…` here and take the
+    // card's own prefix (P) when the stylesheet is built, so the two cards
+    // never touch each other's rules. A part is coloured by `data-tone`:
+    // accent, done, ok, warn, danger, or neutral.
+    //
+    // Type: body 14 for text that is read (a note), small 13 for the card's
+    // own words, meta 12 for times and counts, micro 11 for fine print.
+
+    const KIT_CSS = `
+:where(.kit-root,.kit-float){--kit-family:var(--dsw-font-family,system-ui,sans-serif);--kit-mono:var(--ds-font-family-code,ui-monospace,monospace);--kit-font-body:400 14px/20px var(--kit-family);--kit-font-strong:600 14px/20px var(--kit-family);--kit-font-small:400 13px/20px var(--kit-family);--kit-font-meta:400 12px/18px var(--kit-family);--kit-font-micro:400 11px/14px var(--kit-family);--kit-font-eyebrow:600 12px/16px var(--kit-family);--kit-ink:var(--dsw-alias-label-primary,currentColor);--kit-ink-2:var(--dsw-alias-label-secondary,color-mix(in srgb,currentColor 70%,transparent));--kit-ink-3:var(--dsw-alias-label-tertiary,color-mix(in srgb,currentColor 48%,transparent));--kit-accent:var(--dsw-alias-state-business-primary,var(--dsw-alias-brand-primary,#3b82f6));--kit-done:var(--dsw-alias-state-done-primary,var(--dsw-alias-button-info-fill,#6b5cff));--kit-ok:var(--dsw-alias-state-success-primary,#1f9d55);--kit-warn:var(--dsw-alias-state-warn-primary,#d99a06);--kit-warn-ink:var(--dsw-alias-state-warn-label,var(--kit-warn));--kit-danger:var(--dsw-alias-state-error-primary,#d33);--kit-l1:var(--dsw-alias-border-l1,rgba(127,127,127,.12));--kit-l2:var(--dsw-alias-border-l2,rgba(127,127,127,.2));--kit-base:var(--dsw-alias-bg-base,#fff);--kit-layer:var(--dsw-alias-bg-layer-1,#fff);--kit-hover:var(--dsw-alias-interactive-bg-hover,rgba(127,127,127,.1));--kit-gutter:16px;color:var(--kit-ink);font:var(--kit-font-small);-webkit-font-smoothing:antialiased}
+:where(.kit-root,.kit-float) :where(*,*::before,*::after){box-sizing:border-box}
+/* One element of specificity: enough to beat a page-wide rule for buttons, and
+   still under every class below. */
+:where(.kit-root,.kit-float) :is(button,input,textarea){font:inherit;color:inherit}
+:where(.kit-root,.kit-float) :focus-visible{outline:2px solid var(--dsw-alias-interactive-bg-hover-accent,var(--kit-accent));outline-offset:-1px}
+:where(.kit-root,.kit-float) [data-tone="accent"]{--kit-tone:var(--kit-accent);--kit-tone-ink:var(--kit-accent)}
+:where(.kit-root,.kit-float) [data-tone="done"]{--kit-tone:var(--kit-done);--kit-tone-ink:var(--kit-done)}
+:where(.kit-root,.kit-float) [data-tone="ok"]{--kit-tone:var(--kit-ok);--kit-tone-ink:var(--kit-ok)}
+:where(.kit-root,.kit-float) [data-tone="warn"]{--kit-tone:var(--kit-warn);--kit-tone-ink:var(--kit-warn-ink)}
+:where(.kit-root,.kit-float) [data-tone="danger"]{--kit-tone:var(--kit-danger);--kit-tone-ink:var(--kit-danger)}
+:where(.kit-root,.kit-float) [data-tone="neutral"]{--kit-tone:var(--kit-ink-3);--kit-tone-ink:var(--kit-ink-2)}
+.kit-root{flex:1;min-width:0;min-height:0;height:100%;display:flex;flex-direction:column;overflow:hidden;container-type:inline-size;container-name:kit-box}
+.kit-icon{flex:none;display:block}
+.kit-mono{font-family:var(--kit-mono);font-size:11.5px;overflow-wrap:anywhere}
+.kit-faint{margin:0;color:var(--kit-ink-3);font:var(--kit-font-meta)}
+.kit-eyebrow{font:var(--kit-font-eyebrow);color:var(--kit-ink-2)}
+.kit-pulse{flex:none;width:5px;height:5px;border-radius:50%;background:currentColor;animation:kit-pulse 1.4s ease-in-out infinite}
+
+/* the header: the view tabs, one line of status, the card's actions */
+.kit-header{flex:none;display:flex;align-items:center;gap:6px;height:40px;padding:0 8px 0 var(--kit-gutter);border-bottom:1px solid var(--kit-l1)}
+.kit-views{flex:none;align-self:stretch;display:flex;gap:16px;margin-right:8px}
+.kit-views button{position:relative;display:inline-flex;align-items:center;gap:5px;padding:0;border:0;background:transparent;color:var(--kit-ink-3);font:var(--kit-font-small);font-weight:500;white-space:nowrap;cursor:pointer}
+.kit-views button:hover{color:var(--kit-ink)}
+.kit-views button[aria-selected="true"]{color:var(--kit-ink)}
+.kit-views button[aria-selected="true"]::after{content:'';position:absolute;left:0;right:0;bottom:-1px;height:2px;border-radius:2px 2px 0 0;background:var(--kit-ink)}
+.kit-badge{min-width:18px;height:16px;padding:0 5px;border-radius:8px;background:var(--kit-hover);color:var(--kit-ink-2);font:var(--kit-font-micro);line-height:16px;text-align:center;font-variant-numeric:tabular-nums}
+.kit-new-dot{position:absolute;top:9px;right:-8px;width:6px;height:6px;border-radius:50%;background:var(--kit-accent)}
+.kit-summary{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;text-align:right;font:var(--kit-font-meta);color:var(--kit-ink-3)}
+.kit-summary[data-tone],.kit-summary [data-tone]{color:var(--kit-tone-ink)}
+.kit-icon-button{flex:none;display:inline-flex;align-items:center;justify-content:center;width:28px;height:28px;padding:0;border:0;border-radius:6px;background:transparent;color:var(--kit-ink-2);cursor:pointer}
+.kit-icon-button:hover:not(:disabled){background:var(--kit-hover);color:var(--kit-ink)}
+.kit-icon-button:disabled{opacity:.4;cursor:default}
+.kit-icon-button[data-size="small"]{width:22px;height:22px;border-radius:5px}
+.kit-icon-button[data-spin="true"] svg{animation:kit-spin .8s linear infinite}
+.kit-icon-button[data-done="true"]{color:var(--kit-ok)}
+.kit-icon-button[aria-expanded="true"]{background:var(--kit-hover);color:var(--kit-ink)}
+
+/* an either-or control; the words stay on one line */
+.kit-segment{flex:none;display:inline-flex;gap:1px;padding:1px;border:1px solid var(--kit-l2);border-radius:7px}
+.kit-segment button{display:inline-flex;align-items:center;gap:4px;height:22px;padding:0 8px;border:0;border-radius:5px;background:transparent;color:var(--kit-ink-3);font:var(--kit-font-meta);white-space:nowrap;cursor:pointer}
+.kit-segment button:hover:not(:disabled){color:var(--kit-ink)}
+.kit-segment button[aria-pressed="true"]{background:var(--kit-hover);color:var(--kit-ink);font-weight:500}
+.kit-segment button:disabled{opacity:.45;cursor:default}
+
+/* a line of news under the header; a tone makes it a box */
+.kit-banner{flex:none;display:flex;align-items:center;justify-content:space-between;gap:8px;margin:10px var(--kit-gutter) 0;color:var(--kit-ink-3);font:var(--kit-font-meta)}
+.kit-banner[data-tone]{padding:8px 12px;border-radius:8px;background:color-mix(in srgb,var(--kit-tone) 8%,transparent);color:var(--kit-tone-ink);font:var(--kit-font-small)}
+
+/* the body scrolls, unless a view pins its own parts and scrolls one of them */
+.kit-body{flex:1;min-width:0;min-height:0;display:flex;flex-direction:column;overflow-x:hidden;overflow-y:auto;overscroll-behavior:contain;scrollbar-width:thin}
+.kit-body[data-pinned="true"]{overflow:hidden}
+.kit-scroll{flex:1;min-width:0;min-height:0;display:flex;flex-direction:column;overflow-x:hidden;overflow-y:auto;overscroll-behavior:contain;padding-bottom:20px;scrollbar-width:thin}
+.kit-scroll>*{flex:none}
+.kit-scroll>.kit-empty{flex:1}
+.kit-foot{flex:none;display:flex;align-items:center;gap:8px;min-height:40px;padding:6px var(--kit-gutter);border-top:1px solid var(--kit-l1);color:var(--kit-ink-3);font:var(--kit-font-meta)}
+.kit-foot-text{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+
+/* nothing to show, and not yet loaded */
+.kit-empty{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;padding:32px 24px;text-align:center;color:var(--kit-ink-3)}
+.kit-empty p{margin:0;max-width:300px}
+.kit-empty-title{color:var(--kit-ink-2);font-weight:500}
+.kit-empty-hint{font:var(--kit-font-meta)}
+.kit-blank{margin:0;padding:12px 14px;border:1px dashed var(--kit-l2);border-radius:8px;color:var(--kit-ink-3)}
+.kit-skeleton{display:flex;flex-direction:column;gap:8px;padding:14px var(--kit-gutter)}
+.kit-skeleton span{height:56px;border-radius:8px;background:linear-gradient(90deg,var(--kit-l1),var(--kit-l2),var(--kit-l1));background-size:200% 100%;animation:kit-shimmer 1.2s ease-in-out infinite}
+
+/* buttons */
+.kit-button{flex:none;display:inline-flex;align-items:center;justify-content:center;gap:5px;height:26px;padding:0 10px;border:1px solid var(--kit-l2);border-radius:6px;background:transparent;font-weight:500;white-space:nowrap;cursor:pointer}
+.kit-button:hover:not(:disabled){background:var(--kit-hover)}
+.kit-button[aria-expanded="true"]{background:var(--kit-hover)}
+.kit-button:disabled{opacity:.45;cursor:default}
+.kit-button[data-size="small"]{height:24px;padding:0 8px;font-weight:400}
+.kit-button[data-kind="primary"]{border-color:transparent;background:var(--dsw-alias-button-primary-fill,var(--kit-ink));color:var(--kit-base)}
+.kit-button[data-kind="danger"]{border-color:transparent;background:var(--kit-danger);color:#fff}
+.kit-button[data-kind="primary"]:hover:not(:disabled),.kit-button[data-kind="danger"]:hover:not(:disabled){opacity:.9}
+.kit-button[data-kind="primary"]:hover:not(:disabled){background:var(--dsw-alias-button-primary-fill,var(--kit-ink))}
+.kit-button[data-kind="danger"]:hover:not(:disabled){background:var(--kit-danger)}
+.kit-button[data-kind="warning"]{border-color:color-mix(in srgb,var(--kit-danger) 30%,transparent);color:var(--kit-danger)}
+
+/* count tiles: one per kind of activity; a click hides or shows that kind */
+.kit-tiles{flex:none;display:flex;align-items:stretch;gap:5px;padding:12px var(--kit-gutter);border-bottom:1px solid var(--kit-l1)}
+.kit-tile{flex:1 1 0;min-width:0;display:flex;flex-direction:column;align-items:flex-start;gap:1px;padding:6px 7px 7px;border:1px solid color-mix(in srgb,var(--kit-tone,var(--kit-ink-3)) 34%,var(--kit-l1));border-radius:8px;background:color-mix(in srgb,var(--kit-tone,var(--kit-ink-3)) 9%,transparent);text-align:left;cursor:pointer;transition:background .12s ease,border-color .12s ease,opacity .12s ease}
+.kit-tile:hover{background:color-mix(in srgb,var(--kit-tone,var(--kit-ink-3)) 16%,transparent)}
+.kit-tile-top{display:flex;align-items:center;gap:5px;min-width:0}
+.kit-tile-top svg{flex:none;color:var(--kit-tone-ink,var(--kit-ink-3))}
+.kit-tile-count{font:var(--kit-font-strong);font-variant-numeric:tabular-nums;color:var(--kit-ink)}
+.kit-tile-label{max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font:var(--kit-font-micro);color:var(--kit-ink-2)}
+.kit-tile[data-off="true"]{border-color:var(--kit-l1);background:transparent}
+.kit-tile[data-off="true"] svg{opacity:.4}
+.kit-tile[data-off="true"] :is(.kit-tile-count,.kit-tile-label){color:var(--kit-ink-3);text-decoration:line-through;text-decoration-color:color-mix(in srgb,currentColor 50%,transparent)}
+.kit-tile[data-empty="true"]{opacity:.5}
+
+/* the timeline: a sticky heading per day; each row a glyph in its tone, one
+   sentence with the time at its right, then chips and a quote */
+.kit-day{position:sticky;top:0;z-index:1;display:flex;align-items:baseline;gap:6px;margin:0;padding:12px var(--kit-gutter) 8px;background:var(--kit-base);font:var(--kit-font-eyebrow);color:var(--kit-ink-2)}
+.kit-day-count{font-weight:400;font-variant-numeric:tabular-nums;color:var(--kit-ink-3)}
+.kit-timeline{list-style:none;margin:0;padding:2px var(--kit-gutter) 4px}
+.kit-timeline>li{position:relative;display:flex;gap:10px;padding:0 0 16px}
+.kit-timeline>li:not(:last-child)::before{content:'';position:absolute;left:11.5px;top:28px;bottom:4px;width:1px;background:var(--kit-l1)}
+.kit-timeline>li[data-fresh="true"]{animation:kit-drop .38s cubic-bezier(.2,.9,.25,1.04) backwards}
+.kit-tl-icon{flex:none;display:flex;align-items:center;justify-content:center;width:24px;height:24px;border-radius:50%;border:1px solid color-mix(in srgb,var(--kit-tone,var(--kit-ink-3)) 36%,var(--kit-l1));background:color-mix(in srgb,var(--kit-tone,transparent) 8%,var(--kit-base));color:var(--kit-tone-ink,var(--kit-ink-3))}
+.kit-tl-main{flex:1;min-width:0;padding-top:2px}
+.kit-tl-text{color:var(--kit-ink-2);overflow-wrap:anywhere}
+.kit-tl-text::after{content:'';display:table;clear:both}
+.kit-tl-time{float:right;margin-left:10px;font:var(--kit-font-meta);line-height:20px;font-variant-numeric:tabular-nums;color:var(--kit-ink-3);white-space:nowrap}
+.kit-tl-name{font-weight:600;color:var(--kit-ink)}
+.kit-chips{display:flex;flex-wrap:wrap;gap:4px;margin-top:5px}
+.kit-chip{display:inline-flex;align-items:center;gap:4px;max-width:100%;height:20px;padding:0 7px;border:1px solid var(--kit-l2);border-radius:5px;color:var(--kit-ink-2);font:var(--kit-font-meta);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.kit-chip.kit-mono{font-family:var(--kit-mono);font-size:11.5px}
+.kit-chip[data-tone]{border-color:color-mix(in srgb,var(--kit-tone) 40%,transparent);color:var(--kit-tone-ink)}
+.kit-chip[data-fill="true"]{background:color-mix(in srgb,var(--kit-tone,var(--kit-ink-3)) 10%,transparent)}
+.kit-chip[data-dashed="true"]{border-style:dashed}
+.kit-quote{margin-top:6px;padding-left:10px;border-left:2px solid color-mix(in srgb,var(--kit-tone,var(--kit-ink-3)) 45%,transparent);color:var(--kit-ink-2);display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;overflow-wrap:anywhere}
+
+/* a narrow card keeps the numbers and drops the words */
+@container kit-box (max-width:340px){.kit-tiles{gap:4px}.kit-tile{align-items:center;padding:6px 4px}.kit-tile-label{display:none}}
+@container kit-box (max-width:300px){.kit-summary{visibility:hidden}}
+
+@keyframes kit-spin{to{transform:rotate(360deg)}}
+@keyframes kit-pulse{0%,100%{opacity:1}50%{opacity:.35}}
+@keyframes kit-shimmer{0%{background-position:100% 0}100%{background-position:-100% 0}}
+@keyframes kit-rise{from{opacity:0;transform:translateY(4px)}to{opacity:1;transform:none}}
+@keyframes kit-drop{from{opacity:0;transform:translateY(-6px)}to{opacity:1;transform:none}}
+/* Motion is decoration: every state it draws is also written in words and colour. */
+@media (prefers-reduced-motion: reduce){
+  :where(.kit-root,.kit-float),:where(.kit-root,.kit-float) :where(*,*::before,*::after){animation:none!important;transition:none!important}
+}
+`
+
+    /** A stylesheet written with `kit-` names, under this card's own prefix. */
+    const kitCss = text => text.replace(/\bkit-/gu, `${P}-`)
+
+    function readStored(key) {
+      try { return window.localStorage.getItem(key) } catch { return null }
+    }
+
+    function writeStored(key, value) {
+      try { window.localStorage.setItem(key, value) } catch { /* storage is off; the choice lasts this page */ }
+    }
+
+    /** The kinds of activity a reader has hidden, kept across reloads: [hidden, toggle]. */
+    function useHidden(key, kinds, initial = []) {
+      const [hidden, setHidden] = useState(() => {
+        try {
+          const stored = readStored(key)
+          const list = stored === null ? initial : JSON.parse(stored)
+          return new Set(Array.isArray(list) ? list.filter(kind => kinds.includes(kind)) : initial)
+        } catch { return new Set(initial) }
+      })
+      const toggle = useCallback(kind => setHidden((previous) => {
+        const next = new Set(previous)
+        if (next.has(kind)) next.delete(kind)
+        else next.add(kind)
+        writeStored(key, JSON.stringify([...next]))
+        return next
+      }), [key])
+      return [hidden, toggle]
+    }
+
+    function Icon({ size = 14, d, children, className, ...rest }) {
+      return h('svg', { className: `${P}-icon${className ? ` ${className}` : ''}`, width: size, height: size, viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', strokeWidth: 1.8, strokeLinecap: 'round', strokeLinejoin: 'round', 'aria-hidden': true, ...rest },
+        d ? h('path', { d }) : null, children)
+    }
+
+    /** The header's view switch, as underlined words: `views` is [{ key, label, title?, badge?, dot? }]. */
+    function ViewTabs({ views, value, onChange, label }) {
+      return h('div', { className: `${P}-views`, role: 'tablist', 'aria-label': label },
+        views.map(view => h('button', {
+          key: view.key,
+          type: 'button',
+          role: 'tab',
+          'aria-selected': value === view.key ? 'true' : 'false',
+          title: view.title,
+          onClick: () => onChange(view.key),
+        },
+        view.label,
+        view.badge ? h('span', { className: `${P}-badge` }, view.badge) : null,
+        view.dot ? h('span', { className: `${P}-new-dot`, 'aria-hidden': true }) : null)))
+    }
+
+    /** An either-or control: `options` is [{ key, label, title?, icon?, disabled? }]. */
+    function Segment({ options, value, onChange, label, title }) {
+      return h('div', { className: `${P}-segment`, role: 'group', 'aria-label': label, title },
+        options.map(option => h('button', {
+          key: option.key,
+          type: 'button',
+          'aria-pressed': value === option.key ? 'true' : 'false',
+          'aria-label': option.title,
+          disabled: option.disabled === true,
+          onClick: () => onChange(option.key),
+        }, option.icon ?? null, option.label)))
+    }
+
+    /** One kind of activity as a tinted tile: its glyph, its count, its name. A click hides or shows the kind. */
+    function Tile({ tone, icon, count, label, title, shown, onToggle }) {
+      return h('button', {
+        type: 'button',
+        className: `${P}-tile`,
+        'data-tone': tone,
+        'data-off': shown ? undefined : 'true',
+        'data-empty': count === 0 ? 'true' : undefined,
+        'aria-pressed': shown ? 'true' : 'false',
+        title,
+        onClick: onToggle,
+      },
+      h('span', { className: `${P}-tile-top` }, icon, h('span', { className: `${P}-tile-count` }, String(count))),
+      h('span', { className: `${P}-tile-label` }, label))
+    }
+
+    /** The heading over one day of a timeline, with how many rows it holds. */
+    function DayHead({ label, count }) {
+      return h('h3', { className: `${P}-day` }, label, h('span', { className: `${P}-day-count` }, String(count)))
+    }
+
+    // ==== side-card kit: end ======================================================
 
     const NS = 'sessionHandoff'
     const TAB_ID = 'session-handoff:sessions'
@@ -56,8 +300,6 @@ window.__ModuleLoader__.load({
         'head.waiting.one': '1 question waiting',
         'head.waiting.other': '{count} questions waiting',
         'head.none': 'none working',
-        'head.count.one': '1 session',
-        'head.count.other': '{count} sessions',
         'refresh': 'Refresh',
         'window.label': 'Count handoffs from the last',
         'window.day': '24 hours',
@@ -111,7 +353,6 @@ window.__ModuleLoader__.load({
         'scan.unavailable': 'Earlier handoffs cannot be read in this DSH version; new ones appear as they happen.',
         'error.load': 'Sessions could not be loaded: {message}',
         'retry': 'Retry',
-        'loading': 'Loading sessions…',
         'untitled': 'Untitled session',
         'time.now': 'just now',
         'time.min': '{count} min ago',
@@ -204,11 +445,11 @@ window.__ModuleLoader__.load({
         'act.today': 'Today',
         'act.yesterday': 'Yesterday',
         'act.filter.label': 'Show these kinds',
-        'act.filter.send': 'Messages',
-        'act.filter.reply': 'Replies',
-        'act.filter.ask': 'Requests',
+        'act.filter.send': 'Sent',
+        'act.filter.reply': 'Replied',
+        'act.filter.ask': 'Asked',
         'act.filter.create': 'Created',
-        'act.filter.manage': 'Manage',
+        'act.filter.manage': 'Managed',
         'act.filter.sendHint': 'Messages one session sent another',
         'act.filter.replyHint': 'Replies, failed tasks, and stopped tasks',
         'act.filter.askHint': 'Approvals and questions, and their answers',
@@ -227,8 +468,6 @@ window.__ModuleLoader__.load({
         'head.waiting.one': '1 个问题待答复',
         'head.waiting.other': '{count} 个问题待答复',
         'head.none': '没有会话在工作',
-        'head.count.one': '1 个会话',
-        'head.count.other': '{count} 个会话',
         'refresh': '刷新',
         'window.label': '统计最近多久的交接',
         'window.day': '24 小时',
@@ -282,7 +521,6 @@ window.__ModuleLoader__.load({
         'scan.unavailable': '当前 DSH 版本无法读取早先的交接；新的交接发生时会显示。',
         'error.load': '无法加载会话：{message}',
         'retry': '重试',
-        'loading': '正在加载会话…',
         'untitled': '未命名会话',
         'time.now': '刚刚',
         'time.min': '{count} 分钟前',
@@ -489,14 +727,6 @@ window.__ModuleLoader__.load({
     const SEEN_KEY = 'dsh-session-handoff:activity-seen'
     const HIDDEN_KEY = 'dsh-session-handoff:activity-hidden'
 
-    function readStored(key) {
-      try { return window.localStorage.getItem(key) } catch { return null }
-    }
-
-    function writeStored(key, value) {
-      try { window.localStorage.setItem(key, value) } catch { /* storage is off; the choice lasts this page */ }
-    }
-
     // ---- wording -------------------------------------------------------------
 
     function plural(t, base, count, params = {}) {
@@ -663,7 +893,7 @@ window.__ModuleLoader__.load({
      */
     const CARD_MIN_W = 178
     const CARD_MAX_W = 288
-    const CARD_H = 115
+    const CARD_H = 118
     /** The gutter between two cards of one row. */
     const GAP_X = 24
     /** The gutter between two levels — it must hold a handoff chip (17px). */
@@ -1015,10 +1245,6 @@ window.__ModuleLoader__.load({
 
     // ---- icons -----------------------------------------------------------------
 
-    function Icon({ d, size = 14, children, className, ...rest }) {
-      return h('svg', { className: `shb-icon${className ? ` ${className}` : ''}`, width: size, height: size, viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', strokeWidth: 1.8, strokeLinecap: 'round', strokeLinejoin: 'round', 'aria-hidden': true, ...rest },
-        d ? h('path', { d }) : null, children)
-    }
     const RefreshIcon = () => h(Icon, { size: 14, d: 'M20 11a8 8 0 0 0-14.6-4.5M4 4v4h4M4 13a8 8 0 0 0 14.6 4.5M20 20v-4h-4' })
     const OutIcon = () => h(Icon, { size: 12, d: 'M5 12h13m-5-5 5 5-5 5' })
     const InIcon = () => h(Icon, { size: 12, d: 'M19 12H6m5-5-5 5 5 5' })
@@ -1026,8 +1252,6 @@ window.__ModuleLoader__.load({
     const AskIcon = () => h(Icon, { size: 12 }, h('circle', { cx: 12, cy: 12, r: 9 }), h('path', { d: 'M9.5 9.5a2.5 2.5 0 1 1 3.5 2.3c-.6.3-1 .8-1 1.5v.2M12 17h.01' }))
     const CopyIcon = () => h(Icon, { size: 12 }, h('rect', { x: 8, y: 8, width: 12, height: 12, rx: 2 }), h('path', { d: 'M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2' }))
     const OpenIcon = () => h(Icon, { size: 13, d: 'M14 4h6v6M20 4l-9 9M18 14v4a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4' })
-    const MapIcon = () => h(Icon, { size: 13 }, h('rect', { x: 3, y: 3.5, width: 7, height: 5.5, rx: 1.4 }), h('rect', { x: 14, y: 15, width: 7, height: 5.5, rx: 1.4 }), h('path', { d: 'M6.5 9v3.5a2 2 0 0 0 2 2h5.5' }))
-    const ListIcon = () => h(Icon, { size: 13, d: 'M9 6h11M9 12h11M9 18h11M4.5 6h.01M4.5 12h.01M4.5 18h.01' })
     /** One glyph per kind of activity, drawn in the row's tone. */
     const ACT_ICON = {
       create: () => h(Icon, { size: 12, d: 'M12 5v14M5 12h14' }),
@@ -1064,9 +1288,25 @@ window.__ModuleLoader__.load({
 
     // ---- small parts -----------------------------------------------------------
 
+    /**
+     * A session named in the window. A span, not a button: a button is laid
+     * out as one unbreakable box, so a long name would jump to the next line
+     * whole instead of wrapping inside its sentence.
+     */
     function Name({ id, model, t, onSelect }) {
       const name = sessionName(model.sessions.get(id) ?? { id }, t)
-      return h('button', { type: 'button', className: 'shb-name', title: name, onClick: () => onSelect(id) }, name)
+      return h('span', {
+        role: 'button',
+        tabIndex: 0,
+        className: 'shb-name',
+        title: name,
+        onClick: () => onSelect(id),
+        onKeyDown: (event) => {
+          if (event.key !== 'Enter' && event.key !== ' ') return
+          event.preventDefault()
+          onSelect(id)
+        },
+      }, name)
     }
 
     /** Put sentence parts around one clickable session name: "Sent work to {name}". */
@@ -1215,7 +1455,7 @@ window.__ModuleLoader__.load({
         onBlur: () => onHover(null),
       },
       h('span', { className: 'shb-dg-top' },
-        h('span', { className: 'shb-dg-head' },
+        h('span', { className: 'shb-dg-top-row' },
           h(StatusPill, { status: fact.status, unread, t }),
           h('span', { className: 'shb-dg-where', 'data-current': id === currentId ? 'true' : undefined }, id === currentId ? t('card.here') : workspace)),
         h('span', { className: 'shb-dg-name' }, name),
@@ -1461,13 +1701,13 @@ window.__ModuleLoader__.load({
               onOpen,
               onHover: setHoverId,
             }))))),
-        h('div', { className: 'shb-dg-foot' }, legendEl, controls))
+        h('div', { className: 'shb-foot' }, legendEl ?? h('span', { className: 'shb-foot-text' }), controls))
     }
 
     // ---- the window -------------------------------------------------------------
 
     /** The window's default width, and the free space kept at the viewport edges. */
-    const POP_WIDTH = 300
+    const POP_WIDTH = 320
     const POP_MARGIN = 8
 
     /**
@@ -1575,13 +1815,13 @@ window.__ModuleLoader__.load({
         ref: cardRef,
         role: 'dialog',
         'aria-label': label,
-        className: 'shb-pop-layer',
+        className: 'shb-pop-layer shb-float',
         style: { left: pos?.left ?? -9999, top: pos?.top ?? -9999, width: cardWidth, visibility: pos === null ? 'hidden' : 'visible' },
       }, children), document.body)
     }
 
     function Section({ title, children }) {
-      return h('section', { className: 'shb-section' }, h('h3', null, title), children)
+      return h('section', { className: 'shb-section' }, h('h3', { className: 'shb-eyebrow' }, title), children)
     }
 
     /**
@@ -1605,10 +1845,10 @@ window.__ModuleLoader__.load({
       const say = (key, other) => h(Sentence, { text: t(key, { name: '\u0000' }) }, h(Name, { id: other, model, t, onSelect }))
 
       const nowItems = [
-        ...fact.waitsOn.map(request => ({ key: `w${request.requestId}`, tone: 'waiting', title: say('now.waitingOn', request.to), body: requestText(request, t), at: timeOf(request.askedAt) })),
-        ...fact.askedBy.map(request => ({ key: `a${request.requestId}`, tone: 'waiting', title: say('now.askedBy', request.from), body: requestText(request, t), at: timeOf(request.askedAt) })),
-        ...fact.liveIn.map(message => ({ key: `i${message.messageId}`, tone: message.state === 'running' ? 'live' : 'queued', title: say(message.state === 'running' ? 'now.workingFor' : 'now.queuedFrom', message.from), body: message.preview, at: timeOf(message.since) })),
-        ...fact.liveOut.map(message => ({ key: `o${message.messageId}`, tone: message.state === 'running' ? 'live' : 'queued', title: say(message.state === 'running' ? 'now.handedTo' : 'now.queuedTo', message.to), body: message.preview, at: timeOf(message.since) })),
+        ...fact.waitsOn.map(request => ({ key: `w${request.requestId}`, tone: 'warn', title: say('now.waitingOn', request.to), body: requestText(request, t), at: timeOf(request.askedAt) })),
+        ...fact.askedBy.map(request => ({ key: `a${request.requestId}`, tone: 'warn', title: say('now.askedBy', request.from), body: requestText(request, t), at: timeOf(request.askedAt) })),
+        ...fact.liveIn.map(message => ({ key: `i${message.messageId}`, tone: message.state === 'running' ? 'accent' : undefined, title: say(message.state === 'running' ? 'now.workingFor' : 'now.queuedFrom', message.from), body: message.preview, at: timeOf(message.since) })),
+        ...fact.liveOut.map(message => ({ key: `o${message.messageId}`, tone: message.state === 'running' ? 'accent' : undefined, title: say(message.state === 'running' ? 'now.handedTo' : 'now.queuedTo', message.to), body: message.preview, at: timeOf(message.since) })),
       ]
       const links = [
         ...fact.out.map(pair => ({ key: `o${pair.to}`, other: pair.to, dir: 'out', pair })),
@@ -1619,12 +1859,12 @@ window.__ModuleLoader__.load({
 
       return h('div', { className: 'shb-pop' },
         h('div', { className: 'shb-pop-head' },
-          h('span', null, t('detail.session')),
+          h('span', { className: 'shb-eyebrow' }, t('detail.session')),
           updated > 0 ? h('span', { className: 'shb-pop-when', title: absoluteTime(updated) }, relativeTime(updated, now, t)) : null),
         h('div', { className: 'shb-pop-title' },
           h(StatusDot, { status: fact.status }),
           h('span', { className: 'shb-pop-name', title: name }, name),
-          id === currentId ? h('span', { className: 'shb-tag', 'data-tone': 'current' }, t('row.current')) : null),
+          id === currentId ? h('span', { className: 'shb-chip', 'data-tone': 'accent' }, t('row.current')) : null),
         h('dl', { className: 'shb-facts' },
           h('dt', null, t('detail.state')),
           h('dd', null, t(`status.${fact.status}`)),
@@ -1656,7 +1896,7 @@ window.__ModuleLoader__.load({
                 if (pair.replies > 0) parts.push(t('link.answered', { count: pair.replies }))
                 if (state !== 'idle') parts.push(edgeLabel(state, 0, t))
                 return h('li', { key: link.key },
-                  h('span', { className: 'shb-link-dir', 'data-state': state }, link.dir === 'out' ? h(OutIcon) : h(InIcon)),
+                  h('span', { className: 'shb-link-dir', 'data-tone': state === 'waiting' ? 'warn' : state === 'live' || state === 'queued' ? 'accent' : undefined }, link.dir === 'out' ? h(OutIcon) : h(InIcon)),
                   h('div', { className: 'shb-link-main' },
                     h(Name, { id: link.other, model, t, onSelect }),
                     h('span', { className: 'shb-faint' }, parts.join(' · '))),
@@ -1666,7 +1906,7 @@ window.__ModuleLoader__.load({
             history.length === 0
               ? h('p', { className: 'shb-faint' }, t('detail.historyEmpty'))
               : h(React.Fragment, null,
-                h('ol', { className: 'shb-history' }, shown.map(event => {
+                h('ol', { className: 'shb-timeline' }, shown.map(event => {
                   const outgoing = event.from === id
                   const other = outgoing ? event.to : event.from
                   const key = event.kind === 'message' ? (outgoing ? 'history.sent' : 'history.received')
@@ -1674,20 +1914,22 @@ window.__ModuleLoader__.load({
                       : (outgoing ? 'history.requestOut' : 'history.requestIn')
                   const icon = event.kind === 'message' ? (outgoing ? h(OutIcon) : h(InIcon)) : event.kind === 'reply' ? h(ReplyIcon) : h(AskIcon)
                   const status = event.kind === 'reply' && event.status ? event.status : null
-                  return h('li', { key: event.id, 'data-kind': event.kind },
-                    h('span', { className: 'shb-history-icon' }, icon),
-                    h('div', { className: 'shb-history-main' },
-                      h('div', { className: 'shb-history-head' },
-                        h('span', { className: 'shb-history-title' }, say(key, other)),
-                        status ? h('span', { className: 'shb-tag', 'data-status': status }, KNOWN_STATUS.has(status) ? t(`history.status.${status}`) : status) : null,
-                        h('span', { className: 'shb-faint shb-history-time', title: absoluteTime(event.time) }, relativeTime(event.time, now, t))),
+                  const tone = event.kind === 'message' ? 'accent' : event.kind === 'reply' ? (status === 'failed' ? 'danger' : 'done') : 'warn'
+                  return h('li', { key: event.id, 'data-kind': event.kind, 'data-tone': tone },
+                    h('span', { className: 'shb-tl-icon' }, icon),
+                    h('div', { className: 'shb-tl-main' },
+                      h('div', { className: 'shb-tl-text' },
+                        h('time', { className: 'shb-tl-time', title: absoluteTime(event.time) }, relativeTime(event.time, now, t)),
+                        say(key, other)),
+                      status && status !== 'completed' ? h('div', { className: 'shb-chips' },
+                        h('span', { className: 'shb-chip', 'data-tone': status === 'failed' ? 'danger' : undefined }, KNOWN_STATUS.has(status) ? t(`history.status.${status}`) : status)) : null,
                       event.preview ? h('div', { className: 'shb-quote' }, event.preview) : null,
                       event.re && event.kind !== 'message' ? h('div', { className: 'shb-faint shb-clamp' }, t('history.re', { text: event.re })) : null))
                 })),
                 history.length > shown.length ? h('p', { className: 'shb-faint' }, t('detail.historyMore', { count: shown.length })) : null))),
         canOpen
           ? h('div', { className: 'shb-pop-foot' },
-            h('button', { type: 'button', className: 'shb-pop-primary', onClick: () => onOpen(id) }, h(OpenIcon), t('detail.open')))
+            h('button', { type: 'button', className: 'shb-button', 'data-kind': 'primary', onClick: () => onOpen(id) }, h(OpenIcon), t('detail.open')))
           : null)
     }
 
@@ -1796,12 +2038,12 @@ window.__ModuleLoader__.load({
 
     /** The colour a row's glyph carries: what kind of news it is. */
     function activityTone(item) {
-      if (item.kind === 'reply') return item.status === 'failed' ? 'error' : item.status === 'cancelled' ? 'muted' : 'done'
+      if (item.kind === 'reply') return item.status === 'failed' ? 'danger' : item.status === 'cancelled' ? undefined : 'done'
       if (item.kind === 'request') return 'warn'
       if (item.kind === 'create') return 'ok'
-      if (item.kind === 'send') return 'live'
-      if (item.kind === 'delete') return 'error'
-      if (item.kind === 'archive' || item.kind === 'unarchive') return 'muted'
+      if (item.kind === 'send') return 'accent'
+      if (item.kind === 'delete') return 'danger'
+      if (item.kind === 'archive' || item.kind === 'unarchive') return undefined
       return 'neutral'
     }
 
@@ -1860,13 +2102,13 @@ window.__ModuleLoader__.load({
       const name = known ? sessionName(session, t) : typeof title === 'string' && title.trim() !== '' ? title.trim() : sessionName({ id }, t)
       const here = id === currentId
       const tip = here ? `${name} · ${t('act.you')}` : name
-      if (session?.known !== true) return h('span', { className: 'shb-act-name', 'data-gone': 'true', title: tip }, name)
+      if (session?.known !== true) return h('span', { className: 'shb-name', 'data-gone': 'true', title: tip }, name)
       // A span, not a button: a button is laid out as one unbreakable box, so a
       // long name would jump to the next line whole instead of wrapping.
       return h('span', {
         role: 'button',
         tabIndex: 0,
-        className: 'shb-act-name',
+        className: 'shb-name',
         'data-current': here ? 'true' : undefined,
         title: tip,
         'aria-haspopup': 'dialog',
@@ -1879,10 +2121,21 @@ window.__ModuleLoader__.load({
       }, name)
     }
 
+    /** How the chip of each state is drawn: its colour, filled or dashed. */
+    const STATE_CHIP = {
+      running: { tone: 'accent', fill: true },
+      queued: { tone: 'accent', dashed: true },
+      completed: { tone: 'done' },
+      answered: { tone: 'done' },
+      failed: { tone: 'danger' },
+      partial: { tone: 'danger' },
+      waiting: { tone: 'warn', fill: true },
+    }
+
     /** The marks under a row's sentence: where the step stands now, and its settings. */
     function activityChips(item, t) {
       const chips = []
-      if (item.state !== undefined) chips.push({ key: 'state', state: item.state, text: t(`act.state.${item.state}`) })
+      if (item.state !== undefined) chips.push({ key: 'state', state: item.state, ...STATE_CHIP[item.state], text: t(`act.state.${item.state}`) })
       if (item.kind === 'send' && item.mode === 'steer') chips.push({ key: 'steer', text: t('act.steer') })
       if (item.kind === 'send' && typeof item.permission === 'string') chips.push({ key: 'perm', text: t('act.permission', { value: item.permission }), mono: true })
       if (item.kind === 'create' && typeof item.workspace === 'string') {
@@ -1905,6 +2158,9 @@ window.__ModuleLoader__.load({
       manage: ACT_ICON.command,
     }
 
+    /** The colour of each tile: the colour its rows wear down the timeline. */
+    const FILTER_TONE = { send: 'accent', reply: 'done', ask: 'warn', create: 'ok', manage: 'neutral' }
+
     /** Which tile a row counts under. */
     function filterOf(item) {
       switch (item.kind) {
@@ -1917,30 +2173,6 @@ window.__ModuleLoader__.load({
       }
     }
 
-    function readHidden() {
-      try {
-        const list = JSON.parse(readStored(HIDDEN_KEY) ?? '[]')
-        return new Set(Array.isArray(list) ? list.filter(kind => ACT_FILTERS.includes(kind)) : [])
-      } catch { return new Set() }
-    }
-
-    /** One kind of activity: a tinted tile with its count that also shows or hides that kind. */
-    function FilterTile({ kind, count, shown, onToggle, t }) {
-      const Glyph = FILTER_ICON[kind]
-      return h('button', {
-        type: 'button',
-        className: 'shb-stat',
-        'data-kind': kind,
-        'data-off': shown ? undefined : 'true',
-        'data-empty': count === 0 ? 'true' : undefined,
-        'aria-pressed': shown ? 'true' : 'false',
-        title: `${t(`act.filter.${kind}`)} \u2014 ${t(`act.filter.${kind}Hint`)} \u00b7 ${t(shown ? 'act.filter.hide' : 'act.filter.show')}`,
-        onClick: () => onToggle(kind),
-      },
-      h('span', { className: 'shb-stat-top' }, h(Glyph), h('span', { className: 'shb-stat-count' }, String(count))),
-      h('span', { className: 'shb-stat-label' }, t(`act.filter.${kind}`)))
-    }
-
     /**
      * The Activity view: a timeline of what sessions did to each other — one
      * created another, sent it a message, got its reply, answered its
@@ -1951,7 +2183,7 @@ window.__ModuleLoader__.load({
     function ActivityView({ model, items, t, now, currentId, onPick }) {
       const [scope, setScope] = useState('all')
       const [shown, setShown] = useState(ACT_PAGE)
-      const [hidden, setHidden] = useState(readHidden)
+      const [hidden, toggle] = useHidden(HIDDEN_KEY, ACT_FILTERS)
       // Rows already on screen when the view opened do not animate in; only the
       // ones a poll brings do, so new activity reads as arriving.
       const seen = useRef(null)
@@ -1966,13 +2198,6 @@ window.__ModuleLoader__.load({
         return total
       }, [scoped])
       const visible = useMemo(() => (hidden.size === 0 ? scoped : scoped.filter(item => !hidden.has(filterOf(item)))), [scoped, hidden])
-      const toggle = kind => setHidden((previous) => {
-        const next = new Set(previous)
-        if (next.has(kind)) next.delete(kind)
-        else next.add(kind)
-        writeStored(HIDDEN_KEY, JSON.stringify([...next]))
-        return next
-      })
       const page = visible.slice(0, shown)
       const groups = []
       for (const item of page) {
@@ -1980,66 +2205,77 @@ window.__ModuleLoader__.load({
         if (groups.at(-1)?.label !== label) groups.push({ label, items: [] })
         groups.at(-1).items.push(item)
       }
-      const scopeControl = h('div', { className: 'shb-segment', role: 'group', 'aria-label': t('act.scope.label') },
-        ['all', 'here'].map(key => h('button', {
-          key,
-          type: 'button',
-          'aria-pressed': scope === key,
-          disabled: key === 'here' && currentId === null,
-          onClick: () => setScope(key),
-        }, t(`act.scope.${key}`))))
       const name = (id, title) => h(ActName, { id, title, model, t, currentId, onPick })
 
-      return h('div', { className: 'shb-act' },
-        scoped.length === 0 ? null : h('div', { className: 'shb-act-filters', role: 'group', 'aria-label': t('act.filter.label') },
-          ACT_FILTERS.map(kind => h(FilterTile, { key: kind, kind, count: counts[kind], shown: !hidden.has(kind), onToggle: toggle, t }))),
-        h('div', { className: 'shb-act-scroll' },
+      return h(React.Fragment, null,
+        scoped.length === 0 ? null : h('div', { className: 'shb-tiles', role: 'group', 'aria-label': t('act.filter.label') },
+          ACT_FILTERS.map((kind) => {
+            const Glyph = FILTER_ICON[kind]
+            return h(Tile, {
+              key: kind,
+              tone: FILTER_TONE[kind],
+              icon: h(Glyph),
+              count: counts[kind],
+              label: t(`act.filter.${kind}`),
+              title: `${t(`act.filter.${kind}`)} \u2014 ${t(`act.filter.${kind}Hint`)} \u00b7 ${t(hidden.has(kind) ? 'act.filter.show' : 'act.filter.hide')}`,
+              shown: !hidden.has(kind),
+              onToggle: () => toggle(kind),
+            })
+          })),
+        h('div', { className: 'shb-scroll' },
           scoped.length === 0
             ? h('div', { className: 'shb-empty' },
-              h('p', null, t(scope === 'here' ? 'act.emptyHere' : 'act.empty')),
+              TabGlyph(28),
+              h('p', { className: 'shb-empty-title' }, t(scope === 'here' ? 'act.emptyHere' : 'act.empty')),
               h('p', { className: 'shb-empty-hint' }, t('act.emptyHint')))
             : visible.length === 0
-              ? h('p', { className: 'shb-act-filtered' }, t('act.filtered'))
-            : h(React.Fragment, null,
-              groups.map(group => h('section', { key: group.label, className: 'shb-act-day' },
-                h('h4', { className: 'shb-act-day-head' }, group.label, h('span', { className: 'shb-act-day-count' }, String(group.items.length))),
-                h('ol', { className: 'shb-act-list' }, group.items.map(item => {
-                  const Glyph = ACT_ICON[item.kind] ?? ACT_ICON.command
-                  const chips = activityChips(item, t)
-                  const quote = item.kind === 'request' && item.ask === 'approval' ? '' : plainPreview(item.text)
-                  return h('li', {
-                    key: item.id,
-                    className: 'shb-act-item',
-                    'data-kind': item.kind,
-                    'data-tone': activityTone(item),
-                    'data-fresh': seen.current.has(item.id) ? undefined : 'true',
-                  },
-                  h('span', { className: 'shb-act-icon' }, h(Glyph)),
-                  h('div', { className: 'shb-act-main' },
-                    h('div', { className: 'shb-act-text' },
-                      h('time', { className: 'shb-act-time', dateTime: new Date(item.time).toISOString(), title: absoluteTime(item.time) }, rowTime(item.time, now, t)),
-                      h(Phrase, {
-                        text: t(activityKey(item), { from: '\u0001', to: '\u0002' }),
-                        from: name(item.from, item.fromTitle),
-                        to: name(item.to, item.toTitle),
-                      })),
-                    chips.length === 0 ? null : h('div', { className: 'shb-act-chips' }, chips.map(chip => h('span', {
-                      key: chip.key,
-                      className: `shb-act-chip${chip.mono ? ' shb-mono' : ''}`,
-                      'data-state': chip.state,
-                      title: chip.title,
-                    }, chip.state === 'running' ? h('span', { className: 'shb-pulse' }) : null, chip.text))),
-                    quote ? h('div', { className: 'shb-quote' }, quote) : null,
-                    item.kind === 'reply' && item.re ? h('div', { className: 'shb-faint shb-act-re' }, t('act.re', { text: item.re })) : null))
-                })))),
-              visible.length > page.length
-                ? h('button', { type: 'button', className: 'shb-outline shb-act-more', onClick: () => setShown(count => count + ACT_PAGE) },
-                  t('act.more', { count: Math.min(ACT_PAGE, visible.length - page.length) }))
-                : null)),
-        h('div', { className: 'shb-dg-foot' },
-          h('span', { className: 'shb-act-count' }, plural(t, 'act.count', visible.length),
+              ? h('p', { className: 'shb-blank shb-filtered' }, t('act.filtered'))
+              : h(React.Fragment, null,
+                groups.map(group => h('section', { key: group.label },
+                  h(DayHead, { label: group.label, count: group.items.length }),
+                  h('ol', { className: 'shb-timeline' }, group.items.map((item) => {
+                    const Glyph = ACT_ICON[item.kind] ?? ACT_ICON.command
+                    const chips = activityChips(item, t)
+                    const quote = item.kind === 'request' && item.ask === 'approval' ? '' : plainPreview(item.text)
+                    return h('li', {
+                      key: item.id,
+                      'data-kind': item.kind,
+                      'data-tone': activityTone(item),
+                      'data-fresh': seen.current.has(item.id) ? undefined : 'true',
+                    },
+                    h('span', { className: 'shb-tl-icon' }, h(Glyph)),
+                    h('div', { className: 'shb-tl-main' },
+                      h('div', { className: 'shb-tl-text' },
+                        h('time', { className: 'shb-tl-time', dateTime: new Date(item.time).toISOString(), title: absoluteTime(item.time) }, rowTime(item.time, now, t)),
+                        h(Phrase, {
+                          text: t(activityKey(item), { from: '\u0001', to: '\u0002' }),
+                          from: name(item.from, item.fromTitle),
+                          to: name(item.to, item.toTitle),
+                        })),
+                      chips.length === 0 ? null : h('div', { className: 'shb-chips' }, chips.map(chip => h('span', {
+                        key: chip.key,
+                        className: `shb-chip${chip.mono ? ' shb-mono' : ''}`,
+                        'data-tone': chip.tone,
+                        'data-fill': chip.fill ? 'true' : undefined,
+                        'data-dashed': chip.dashed ? 'true' : undefined,
+                        title: chip.title,
+                      }, chip.state === 'running' ? h('span', { className: 'shb-pulse' }) : null, chip.text))),
+                      quote ? h('div', { className: 'shb-quote' }, quote) : null,
+                      item.kind === 'reply' && item.re ? h('div', { className: 'shb-faint shb-act-re' }, t('act.re', { text: item.re })) : null))
+                  })))),
+                visible.length > page.length
+                  ? h('button', { type: 'button', className: 'shb-button shb-act-more', onClick: () => setShown(count => count + ACT_PAGE) },
+                    t('act.more', { count: Math.min(ACT_PAGE, visible.length - page.length) }))
+                  : null)),
+        h('div', { className: 'shb-foot' },
+          h('span', { className: 'shb-foot-text' }, plural(t, 'act.count', visible.length),
             scoped.length > visible.length ? ` \u00b7 ${t('act.hiddenCount', { count: scoped.length - visible.length })}` : null),
-          scopeControl))
+          h(Segment, {
+            label: t('act.scope.label'),
+            value: scope,
+            onChange: setScope,
+            options: ['all', 'here'].map(key => ({ key, label: t(`act.scope.${key}`), disabled: key === 'here' && currentId === null })),
+          })))
     }
 
     // ---- the tab -----------------------------------------------------------------
@@ -2162,26 +2398,22 @@ window.__ModuleLoader__.load({
         const subject = firstLoad ? ''
           : [counts.working > 0 ? plural(t, 'head.working', counts.working) : t('head.none'), counts.waiting > 0 ? plural(t, 'head.waiting', counts.waiting) : null].filter(Boolean).join(' · ')
 
-        // The tab already says "Sessions", so the header's first place goes to
-        // the two ways of reading it: the Map of who works for whom, and the
-        // Activity of what they did, in order.
+        // The side card's tab already says "Sessions", so the header's first
+        // place goes to the two ways of reading it — the Map of who works for
+        // whom, and the Activity of what they did, in order — then how many
+        // sessions work or wait.
+        const fresh = view !== 'activity' && newest > seenAt
         const header = h('div', { className: 'shb-header' },
-          h('div', { className: 'shb-segment shb-views', role: 'tablist', 'aria-label': t('view.label') },
-            [['map', MapIcon], ['activity', ListIcon]].map(([key, Glyph]) => {
-              const fresh = key === 'activity' && view !== 'activity' && newest > seenAt
-              return h('button', {
-                key,
-                type: 'button',
-                role: 'tab',
-                'aria-selected': view === key,
-                'aria-pressed': view === key,
-                title: fresh ? t('view.activityNew') : t(`view.${key}`),
-                onClick: () => setView(key),
-              }, h(Glyph), h('span', { className: 'shb-view-label' }, t(`view.${key}`)), fresh ? h('span', { className: 'shb-new-dot', 'aria-hidden': true }) : null)
-            })),
-          h('div', { className: 'shb-heading' },
-            subject ? h('span', { className: 'shb-subject', title: subject, 'data-tone': counts.waiting > 0 ? 'waiting' : counts.working > 0 ? 'live' : undefined }, subject) : null),
-          !firstLoad && view === 'map' && nodeIds.length > 0 ? h('span', { className: 'shb-count' }, plural(t, 'head.count', nodeIds.length)) : null,
+          h(ViewTabs, {
+            label: t('view.label'),
+            value: view,
+            onChange: setView,
+            views: [
+              { key: 'map', label: t('view.map') },
+              { key: 'activity', label: t('view.activity'), dot: fresh, title: fresh ? t('view.activityNew') : undefined },
+            ],
+          }),
+          h('span', { className: 'shb-summary', title: subject || undefined, 'data-tone': counts.waiting > 0 ? 'warn' : counts.working > 0 ? 'accent' : undefined }, subject),
           h('button', {
             type: 'button',
             className: 'shb-icon-button',
@@ -2190,34 +2422,34 @@ window.__ModuleLoader__.load({
             'data-spin': spinning ? 'true' : undefined,
             onClick: () => {
               setSpinning(true)
-              void board.reload().finally(() => setSpinning(false))
+              void board.reload().finally(() => setTimeout(() => setSpinning(false), 400))
             },
           }, h(RefreshIcon)))
 
-        // The handoff window is the panel's only control, so it rides in the
-        // diagram's foot strip, level with the legend: no row of chrome above
-        // the graph, and one fewer line between the header and the cards.
-        const windowControl = h('div', { className: 'shb-segment', role: 'group', 'aria-label': t('window.label'), title: `${t('window.label')}: ${windowLabel}` },
-          Object.keys(WINDOWS).map(key => h('button', {
-            key,
-            type: 'button',
-            'aria-pressed': windowKey === key,
-            'aria-label': t(`window.${key}`),
-            onClick: () => setWindowKey(key),
-          }, t(`window.${key}.short`))))
+        // How far back handoffs count is the Map's one control, so it rides in
+        // the foot strip, level with the legend: no row of chrome above the
+        // graph.
+        const windowControl = h(Segment, {
+          label: t('window.label'),
+          title: `${t('window.label')}: ${windowLabel}`,
+          value: windowKey,
+          onChange: setWindowKey,
+          options: Object.keys(WINDOWS).map(key => ({ key, label: t(`window.${key}.short`), title: t(`window.${key}`) })),
+        })
 
-        // The diagram is the whole panel — its canvas fills the body, and the
-        // body itself never scrolls (see `.shb-body[data-view="diagram"]`), so
-        // the panel has exactly one scroller and no second scrollbar.
-        const diagramMode = !firstLoad && (view === 'activity' || nodeIds.length > 0)
+        // A view that pins its own parts fills the body and scrolls one of
+        // them — the Map its canvas, the Activity its timeline — so the panel
+        // has exactly one scroller and the foot strip stays put.
+        const pinned = !firstLoad && (view === 'activity' || nodeIds.length > 0)
         let body
         if (firstLoad) {
-          body = board.error === null ? h('div', { className: 'shb-empty', role: 'status' }, t('loading')) : null
+          body = board.error === null ? h('div', { className: 'shb-skeleton', role: 'status' }, [0, 1, 2].map(index => h('span', { key: index }))) : null
         } else if (view === 'activity') {
           body = h(ActivityView, { model, items: activity, t, now, currentId, onPick: select })
-        } else if (!diagramMode) {
+        } else if (!pinned) {
           body = h('div', { className: 'shb-empty' },
-            h('p', null, t('empty.working')),
+            TabGlyph(28),
+            h('p', { className: 'shb-empty-title' }, t('empty.working')),
             h('p', { className: 'shb-empty-hint' }, t('empty.hint')))
         } else {
           body = h(DiagramView, {
@@ -2232,74 +2464,45 @@ window.__ModuleLoader__.load({
         return h('div', { className: 'shb-root', ref: rootRef },
           header,
           board.error !== null
-            ? h('div', { className: 'shb-banner', 'data-tone': 'error', role: 'alert' },
+            ? h('div', { className: 'shb-banner', 'data-tone': 'danger', role: 'alert' },
               h('span', null, t('error.load', { message: board.error })),
-              h('button', { type: 'button', className: 'shb-outline', onClick: () => { void board.reload() } }, t('retry')))
+              h('button', { type: 'button', className: 'shb-button', 'data-size': 'small', onClick: () => { void board.reload() } }, t('retry')))
             : null,
           scan?.state === 'reading' ? h('div', { className: 'shb-banner', role: 'status' }, t('scan.reading', { done: scan.done, total: scan.total })) : null,
           scan?.state === 'unavailable' ? h('div', { className: 'shb-banner' }, t('scan.unavailable')) : null,
-          h('div', { className: 'shb-body', 'data-view': diagramMode ? 'diagram' : undefined }, body),
+          h('div', { className: 'shb-body', 'data-pinned': pinned ? 'true' : undefined }, body),
           selected === null ? null : h(AnchoredPopover, { anchor: selected.el, onClose: close, label: sessionName(model.sessions.get(selected.id), t) },
             h(PopCard, { id: selected.id, model, t, now, windowKey, currentId, onSelect: select, onOpen: openSession })))
       }
     }
 
     // ---- styles ------------------------------------------------------------------
-    // Better Sidebar's Tasks language: 12px body, 11px meta, 28px controls,
-    // l1/l2 hairlines, no shadow in flow, one accent (business-primary), amber
+
+    // Everything both cards wear comes from the kit above. What follows is the
+    // Sessions card's own: the diagram, at the scale of Better Sidebar's Tasks
+    // graph (12px names, 11px fine print, no shadow in flow), and the window a
+    // card opens. One accent (business-primary) for the sessions at work, amber
     // only for a handoff that waits for an answer.
 
-    const CSS = `
-.shb-root{--shb-live:var(--dsw-alias-state-business-primary,var(--dsw-alias-brand-primary,#3b82f6));--shb-warn:var(--dsw-alias-state-warn-primary,#d99a06);--shb-done:var(--dsw-alias-state-done-primary,var(--dsw-alias-button-info-fill,#5b6cff));--shb-ok:var(--dsw-alias-state-success-primary,#1f9d55);--shb-l1:var(--dsw-alias-border-l1,rgba(127,127,127,.12));--shb-l2:var(--dsw-alias-border-l2,rgba(127,127,127,.2));flex:1;min-width:0;min-height:0;height:100%;display:flex;flex-direction:column;overflow:hidden;color:var(--dsw-alias-label-primary,inherit);font:var(--dsw-font-xxs-12,400 12px/18px system-ui);-webkit-font-smoothing:antialiased;container-type:inline-size;container-name:shb}
-.shb-root *,.shb-root *::before,.shb-root *::after{box-sizing:border-box}
-.shb-root button{font:inherit;color:inherit}
-.shb-root :focus-visible{outline:2px solid var(--dsw-alias-interactive-bg-hover-accent,var(--shb-live));outline-offset:-1px}
-.shb-icon{flex:none;display:block}
-.shb-tab-glyph{display:inline-flex;color:var(--dsw-alias-brand-primary,var(--dsw-alias-label-primary))}
-.shb-faint{margin:0;color:var(--dsw-alias-label-tertiary,inherit);font:var(--dsw-font-xxxs-11,400 11px/16px system-ui)}
-.shb-mono{font-family:var(--ds-font-family-code,ui-monospace,monospace);font-size:11px;overflow-wrap:anywhere}
+    const CSS = `${kitCss(KIT_CSS)}
+.shb-tab-glyph{display:inline-flex;color:var(--dsw-alias-brand-primary,var(--shb-ink))}
 
-/* header: the Tasks page row */
-.shb-header{flex:none;display:flex;align-items:center;gap:8px;height:38px;padding:0 6px 0 10px;border-bottom:1px solid var(--shb-l1)}
-.shb-heading{flex:1;min-width:0;display:flex;align-items:baseline;gap:5px;overflow:hidden}
-.shb-subject{flex:1;min-width:0;color:var(--dsw-alias-label-tertiary,inherit);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.shb-subject[data-tone="live"]{color:var(--shb-live)}
-.shb-subject[data-tone="waiting"]{color:var(--dsw-alias-state-warn-label,var(--shb-warn))}
-.shb-count{flex:none;font-family:var(--ds-font-family-code,monospace);font-size:10px;font-variant-numeric:tabular-nums;color:var(--dsw-alias-label-secondary,inherit);white-space:nowrap}
-.shb-icon-button{flex:none;display:inline-flex;align-items:center;justify-content:center;width:28px;height:28px;padding:0;border:0;border-radius:6px;background:transparent;color:var(--dsw-alias-label-secondary,inherit);cursor:pointer}
-.shb-icon-button:hover{background:var(--dsw-alias-interactive-bg-hover,rgba(127,127,127,.1));color:var(--dsw-alias-label-primary,inherit)}
-.shb-icon-button[data-spin="true"] svg{animation:shb-spin .9s linear infinite}
-
-/* the handoff window: the panel's one control, sitting in the diagram's foot
-   strip rather than in a row of its own above the graph */
-.shb-segment{flex:none;display:inline-flex;gap:1px;margin-left:auto;padding:1px;border:1px solid var(--shb-l2);border-radius:6px}
-.shb-segment button{border:0;background:transparent;padding:0 6px;height:20px;border-radius:4px;font:var(--dsw-font-xxxs-11,400 11px/16px system-ui);color:var(--dsw-alias-label-tertiary,inherit);cursor:pointer;white-space:nowrap}
-.shb-segment button[aria-pressed="true"]{background:var(--dsw-alias-interactive-bg-hover,rgba(127,127,127,.12));color:var(--dsw-alias-label-primary,inherit)}
-.shb-banner{flex:none;display:flex;align-items:center;justify-content:space-between;gap:8px;margin:2px 10px 4px;padding:0 2px;color:var(--dsw-alias-label-tertiary,inherit);font:var(--dsw-font-xxxs-11,400 11px/16px system-ui)}
-.shb-banner[data-tone="error"]{padding:6px 8px;border-radius:6px;color:var(--dsw-alias-state-error-primary,#d33);background:color-mix(in srgb,var(--dsw-alias-state-error-primary,#d33) 8%,transparent)}
-.shb-body{flex:1;min-height:0;display:flex;flex-direction:column;overflow:auto;overflow-x:hidden;padding:2px 0 40px;scrollbar-width:thin}
-/* The diagram IS the panel: its canvas fills the body and the body itself does
-   not scroll, so the panel has one scroller (the canvas) and the legend stays
-   pinned to the bottom instead of floating under a short diagram. */
-.shb-body[data-view="diagram"]{display:flex;flex-direction:column;overflow:hidden;padding:0}
-
-/* the marks the cards and the window share */
-.shb-tag{flex:none;padding:0 5px;border-radius:4px;border:1px solid var(--shb-l2);font:var(--dsw-font-xxxs-11,400 11px/15px system-ui);font-weight:400;color:var(--dsw-alias-label-secondary,inherit);white-space:nowrap}
-.shb-tag[data-tone="current"]{border-color:color-mix(in srgb,var(--shb-live) 40%,transparent);color:var(--shb-live)}
-.shb-tag[data-status="failed"]{color:var(--dsw-alias-state-error-primary,#d33)}
-.shb-chip-text{overflow:hidden;text-overflow:ellipsis}
-.shb-pulse{flex:none;width:5px;height:5px;border-radius:50%;background:currentColor;animation:shb-pulse 1.4s ease-in-out infinite}
+/* a session named in a sentence; it opens that session's window */
+.shb-name{font-weight:600;color:var(--shb-ink);cursor:pointer;overflow-wrap:anywhere}
+.shb-name:hover{text-decoration:underline;text-underline-offset:2px}
+.shb-name[data-current="true"]{color:var(--shb-accent)}
+.shb-name[data-gone="true"]{cursor:default;color:var(--shb-ink-3);text-decoration:line-through;text-decoration-color:color-mix(in srgb,currentColor 45%,transparent)}
 
 /* status dot: Tasks' state dot, a turning ring while a session works */
 .shb-dot{flex:none;display:inline-flex;align-items:center;justify-content:center;width:10px;height:10px}
-.shb-dot::before{content:'';width:6px;height:6px;border-radius:50%;background:var(--dsw-alias-label-tertiary,#999)}
+.shb-dot::before{content:'';width:6px;height:6px;border-radius:50%;background:var(--shb-ink-3)}
 .shb-dot[data-status="working"]::before{display:none}
 .shb-dot svg{display:block;animation:shb-spin 1.1s linear infinite}
-.shb-ring-track{stroke:color-mix(in srgb,var(--shb-live) 22%,transparent)}
-.shb-ring-arc{stroke:var(--shb-live)}
+.shb-ring-track{stroke:color-mix(in srgb,var(--shb-accent) 22%,transparent)}
+.shb-ring-arc{stroke:var(--shb-accent)}
 .shb-dot[data-status="waiting"]::before,.shb-dot[data-status="asked"]::before{width:7px;height:7px;background:var(--shb-warn);box-shadow:0 0 0 2px color-mix(in srgb,var(--shb-warn) 25%,transparent)}
-.shb-dot[data-status="queued"]::before{width:7px;height:7px;background:transparent;border:1.5px dashed var(--shb-live)}
-.shb-dot[data-status="archived"]::before,.shb-dot[data-status="missing"]::before{background:transparent;border:1.2px solid var(--dsw-alias-label-tertiary,#999)}
+.shb-dot[data-status="queued"]::before{width:7px;height:7px;background:transparent;border:1.5px dashed var(--shb-accent)}
+.shb-dot[data-status="archived"]::before,.shb-dot[data-status="missing"]::before{background:transparent;border:1.2px solid var(--shb-ink-3)}
 
 /* diagram: a dotted canvas of session cards, arrows between them.
 
@@ -2330,258 +2533,157 @@ window.__ModuleLoader__.load({
                receiver: work is in flight right now.
      waiting   amber, dotted, and the dots march BACKWARDS: the answer is
                what has to come back. */
-.shb-dg-edge{fill:none;stroke:color-mix(in srgb,var(--dsw-alias-label-tertiary,#888) 75%,transparent);stroke-width:1.5;stroke-linecap:round;transition:opacity .18s ease,d .3s cubic-bezier(.2,.9,.25,1)}
-.shb-dg-head{fill:none;stroke:color-mix(in srgb,var(--dsw-alias-label-tertiary,#888) 75%,transparent);stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round;transition:opacity .18s ease}
+.shb-dg-edge{fill:none;stroke:color-mix(in srgb,var(--shb-ink-3) 75%,transparent);stroke-width:1.5;stroke-linecap:round;transition:opacity .18s ease,d .3s cubic-bezier(.2,.9,.25,1)}
+.shb-dg-head{fill:none;stroke:color-mix(in srgb,var(--shb-ink-3) 75%,transparent);stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round;transition:opacity .18s ease}
 .shb-dg-edge[data-state="queued"]{stroke-dasharray:1.5 4.5}
-.shb-dg-edge[data-state="live"]{stroke:var(--shb-live);stroke-width:2}
-.shb-dg-head[data-state="live"]{stroke:var(--shb-live);stroke-width:2}
+.shb-dg-edge[data-state="live"]{stroke:var(--shb-accent);stroke-width:2}
+.shb-dg-head[data-state="live"]{stroke:var(--shb-accent);stroke-width:2}
 .shb-dg-edge[data-state="waiting"]{stroke:var(--shb-warn);stroke-width:2;stroke-dasharray:2 6;animation:shb-flow-back 1.5s linear infinite}
 .shb-dg-head[data-state="waiting"]{stroke:var(--shb-warn);stroke-width:2}
 .shb-dg-edge[data-dim="true"],.shb-dg-head[data-dim="true"],.shb-dg-chip[data-dim="true"],.shb-dg-comet[data-dim="true"]{opacity:.25}
 
 /* The packet on a live wire. It walks the path itself (offset-path), so the
    motion is composited and the graph never re-renders to animate it. */
-.shb-dg-comet{position:absolute;top:0;left:0;width:6px;height:6px;border-radius:50%;background:var(--shb-live);box-shadow:0 0 0 3px color-mix(in srgb,var(--shb-live) 24%,transparent);offset-rotate:0deg;animation:shb-comet 1.9s cubic-bezier(.45,.05,.55,.95) infinite;pointer-events:none}
+.shb-dg-comet{position:absolute;top:0;left:0;width:6px;height:6px;border-radius:50%;background:var(--shb-accent);box-shadow:0 0 0 3px color-mix(in srgb,var(--shb-accent) 24%,transparent);offset-rotate:0deg;animation:shb-comet 1.9s cubic-bezier(.45,.05,.55,.95) infinite;pointer-events:none}
 
 /* The state chip on a link. It sits ON the curve, so it is painted like the
    cards (layer-1 fill) and rides above the arrows. */
-.shb-dg-chip{position:absolute;z-index:2;display:inline-flex;align-items:center;gap:4px;max-width:160px;height:17px;padding:0 6px;transform:translate(-50%,-50%);border:1px solid var(--shb-l2);border-radius:9px;background:var(--dsw-alias-bg-layer-1,#fff);font:var(--dsw-font-xxxs-11,400 11px/15px system-ui);color:var(--dsw-alias-label-secondary,inherit);white-space:nowrap;overflow:hidden;cursor:default;transition:left .3s cubic-bezier(.2,.9,.25,1),top .3s cubic-bezier(.2,.9,.25,1),opacity .18s ease}
-.shb-dg-chip[data-state="live"]{color:var(--shb-live);border-color:color-mix(in srgb,var(--shb-live) 42%,transparent)}
-.shb-dg-chip[data-state="waiting"]{color:var(--dsw-alias-state-warn-label,var(--shb-warn));border-color:color-mix(in srgb,var(--shb-warn) 55%,transparent);background:color-mix(in srgb,var(--shb-warn) 12%,var(--dsw-alias-bg-layer-1,#fff))}
+.shb-dg-chip{position:absolute;z-index:2;display:inline-flex;align-items:center;gap:4px;max-width:160px;height:18px;padding:0 7px;transform:translate(-50%,-50%);border:1px solid var(--shb-l2);border-radius:9px;background:var(--shb-layer);font:var(--shb-font-micro);line-height:16px;color:var(--shb-ink-2);white-space:nowrap;overflow:hidden;cursor:default;transition:left .3s cubic-bezier(.2,.9,.25,1),top .3s cubic-bezier(.2,.9,.25,1),opacity .18s ease}
+.shb-dg-chip[data-state="live"]{color:var(--shb-accent);border-color:color-mix(in srgb,var(--shb-accent) 42%,transparent)}
+.shb-dg-chip[data-state="waiting"]{color:var(--shb-warn-ink);border-color:color-mix(in srgb,var(--shb-warn) 55%,transparent);background:color-mix(in srgb,var(--shb-warn) 12%,var(--shb-layer))}
+.shb-chip-text{overflow:hidden;text-overflow:ellipsis}
 
 /* ── the session card ─────────────────────────────────────────────────── */
 
 .shb-dg-slot{position:absolute;top:0;left:0;transition:transform .3s cubic-bezier(.2,.9,.25,1)}
-.shb-dg-card{position:relative;display:flex;flex-direction:column;width:100%;height:100%;padding:0;border:1px solid var(--shb-l2);border-radius:8px;background:var(--dsw-alias-bg-layer-1,#fff);overflow:hidden;text-align:left;cursor:pointer;animation:shb-card-in .32s cubic-bezier(.2,.9,.25,1.06) backwards}
-.shb-dg-card:hover{border-color:color-mix(in srgb,var(--shb-live) 45%,var(--shb-l2))}
-.shb-dg-card[data-status="working"]{--shb-tint:8%;--shb-tone:var(--shb-live);border-color:color-mix(in srgb,var(--shb-live) 42%,transparent)}
+.shb-dg-card{position:relative;display:flex;flex-direction:column;width:100%;height:100%;padding:0;border:1px solid var(--shb-l2);border-radius:8px;background:var(--shb-layer);overflow:hidden;text-align:left;cursor:pointer;animation:shb-card-in .32s cubic-bezier(.2,.9,.25,1.06) backwards}
+.shb-dg-card:hover{border-color:color-mix(in srgb,var(--shb-accent) 45%,var(--shb-l2))}
+.shb-dg-card[data-status="working"]{--shb-tint:8%;--shb-tone:var(--shb-accent);border-color:color-mix(in srgb,var(--shb-accent) 42%,transparent)}
 .shb-dg-card[data-status="waiting"]{--shb-tint:12%;--shb-tone:var(--shb-warn);border-color:color-mix(in srgb,var(--shb-warn) 58%,transparent)}
 .shb-dg-card[data-status="asked"]{--shb-tint:8%;--shb-tone:var(--shb-warn);border-color:color-mix(in srgb,var(--shb-warn) 46%,transparent)}
-.shb-dg-card[data-status="queued"]{--shb-tint:4%;--shb-tone:var(--shb-live);border-style:dashed;border-color:color-mix(in srgb,var(--shb-live) 45%,transparent)}
+.shb-dg-card[data-status="queued"]{--shb-tint:4%;--shb-tone:var(--shb-accent);border-style:dashed;border-color:color-mix(in srgb,var(--shb-accent) 45%,transparent)}
 .shb-dg-card[data-status="archived"],.shb-dg-card[data-status="missing"]{--shb-tint:0%;border-style:dashed;opacity:.72}
 /* This conversation: the accent edge, the way the Tasks graph marks its root. */
-.shb-dg-card[data-current="true"]{border-color:var(--shb-live);border-width:2px}
+.shb-dg-card[data-current="true"]{border-color:var(--shb-accent);border-width:2px}
 /* A card that is not at work — the other end of a handoff. A grey wash and a
    grey name, so the panel keeps its one accent for the sessions that are
    actually running, and the two kinds of card are told apart at a glance. */
-.shb-dg-card[data-idle="true"]{--shb-tint:9%;--shb-tone:var(--dsw-alias-label-tertiary,#999);border-color:var(--shb-l2)}
-.shb-dg-card[data-idle="true"] .shb-dg-bar{background:color-mix(in srgb,var(--dsw-alias-label-tertiary,#999) 5%,var(--dsw-alias-bg-layer-1,#fff))}
-.shb-dg-card[data-idle="true"] .shb-dg-name{color:var(--dsw-alias-label-secondary,inherit)}
-.shb-dg-card[data-idle="true"] .shb-dg-activity{color:var(--dsw-alias-label-tertiary,inherit)}
+.shb-dg-card[data-idle="true"]{--shb-tint:9%;--shb-tone:var(--shb-ink-3);border-color:var(--shb-l2)}
+.shb-dg-card[data-idle="true"] .shb-dg-bar{background:color-mix(in srgb,var(--shb-ink-3) 5%,var(--shb-layer))}
+.shb-dg-card[data-idle="true"] .shb-dg-name{color:var(--shb-ink-2)}
+.shb-dg-card[data-idle="true"] .shb-dg-activity{color:var(--shb-ink-3)}
 /* A session that finished while the reader was elsewhere. It is not at work, so
    it must not wear the working accent, and it is news, so it must not fade into
    the grey either: it takes the app's own "done" colour — the one the sidebar's
    unread dot uses — as a wash, a pill and a bar line. */
 .shb-dg-card[data-unread="true"]{--shb-tint:8%;--shb-tone:var(--shb-done);border-color:color-mix(in srgb,var(--shb-done) 40%,transparent)}
-.shb-dg-card[data-unread="true"] .shb-dg-bar{background:color-mix(in srgb,var(--shb-done) 4%,var(--dsw-alias-bg-layer-1,#fff))}
+.shb-dg-card[data-unread="true"] .shb-dg-bar{background:color-mix(in srgb,var(--shb-done) 4%,var(--shb-layer))}
 .shb-dg-card[data-unread="true"] .shb-dg-activity{color:var(--shb-done)}
 /* Pointing at a grey card may not turn it green: the accent belongs to the
    sessions that are running. */
-.shb-dg-card[data-idle="true"]:hover{border-color:color-mix(in srgb,var(--dsw-alias-label-tertiary,#999) 45%,var(--shb-l2))}
+.shb-dg-card[data-idle="true"]:hover{border-color:color-mix(in srgb,var(--shb-ink-3) 45%,var(--shb-l2))}
 .shb-dg-card[data-dim="true"]{opacity:.42}
 /* The marks of "this is the card you are pointing at / reading" follow the
    card's own tone, so opening the window on a grey card rings it grey instead of
    claiming it is at work. */
-.shb-dg-card[data-focus="true"],.shb-dg-card[data-open="true"]{border-color:color-mix(in srgb,var(--shb-tone,var(--shb-live)) 55%,var(--shb-l2))}
-.shb-dg-card[data-open="true"]{box-shadow:0 0 0 2px color-mix(in srgb,var(--shb-tone,var(--shb-live)) 32%,transparent)}
+.shb-dg-card[data-focus="true"],.shb-dg-card[data-open="true"]{border-color:color-mix(in srgb,var(--shb-tone,var(--shb-accent)) 55%,var(--shb-l2))}
+.shb-dg-card[data-open="true"]{box-shadow:0 0 0 2px color-mix(in srgb,var(--shb-tone,var(--shb-accent)) 32%,transparent)}
 
-.shb-dg-top{flex:1;min-height:0;display:flex;flex-direction:column;gap:2px;padding:6px 9px 5px;overflow:hidden;background:color-mix(in srgb,var(--shb-tone,var(--shb-live)) var(--shb-tint,0%),var(--dsw-alias-bg-layer-1,#fff))}
-.shb-dg-head{flex:none;display:flex;align-items:center;gap:6px;height:15px;min-width:0}
-.shb-dg-where{flex:1;min-width:0;text-align:right;font:var(--dsw-font-xxxs-11,400 11px/15px system-ui);color:var(--dsw-alias-label-tertiary,inherit);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.shb-dg-where[data-current="true"]{color:var(--shb-live)}
+.shb-dg-top{flex:1;min-height:0;display:flex;flex-direction:column;gap:2px;padding:6px 9px 5px;overflow:hidden;background:color-mix(in srgb,var(--shb-tone,var(--shb-accent)) var(--shb-tint,0%),var(--shb-layer))}
+.shb-dg-top-row{flex:none;display:flex;align-items:center;gap:6px;height:15px;min-width:0}
+.shb-dg-where{flex:1;min-width:0;text-align:right;font:var(--shb-font-micro);line-height:15px;color:var(--shb-ink-3);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.shb-dg-where[data-current="true"]{color:var(--shb-accent)}
 
 /* The state pill. It is the card's one strong colour, so a narrow card can be
    read from its top-left corner alone. */
-.shb-dg-pill{flex:none;display:inline-flex;align-items:center;height:15px;padding:0 5px;border:1px solid var(--shb-l2);border-radius:4px;font:var(--dsw-font-xxxs-11,400 11px/13px system-ui);white-space:nowrap}
-.shb-dg-pill[data-status="working"]{color:var(--shb-live);border-color:color-mix(in srgb,var(--shb-live) 40%,transparent);background:color-mix(in srgb,var(--shb-live) 13%,transparent)}
-.shb-dg-pill[data-status="queued"]{color:var(--shb-live);border-color:color-mix(in srgb,var(--shb-live) 35%,transparent);border-style:dashed}
-.shb-dg-pill[data-status="waiting"]{color:var(--dsw-alias-state-warn-label,var(--shb-warn));border-color:color-mix(in srgb,var(--shb-warn) 50%,transparent);background:color-mix(in srgb,var(--shb-warn) 15%,transparent)}
-.shb-dg-pill[data-status="asked"]{color:var(--dsw-alias-state-warn-label,var(--shb-warn));border-color:color-mix(in srgb,var(--shb-warn) 40%,transparent)}
-.shb-dg-pill[data-status="idle"]{color:var(--dsw-alias-label-tertiary,inherit);border-color:var(--shb-l1);background:transparent}
+.shb-dg-pill{flex:none;display:inline-flex;align-items:center;height:15px;padding:0 5px;border:1px solid var(--shb-l2);border-radius:4px;font:var(--shb-font-micro);line-height:13px;white-space:nowrap}
+.shb-dg-pill[data-status="working"]{color:var(--shb-accent);border-color:color-mix(in srgb,var(--shb-accent) 40%,transparent);background:color-mix(in srgb,var(--shb-accent) 13%,transparent)}
+.shb-dg-pill[data-status="queued"]{color:var(--shb-accent);border-color:color-mix(in srgb,var(--shb-accent) 35%,transparent);border-style:dashed}
+.shb-dg-pill[data-status="waiting"]{color:var(--shb-warn-ink);border-color:color-mix(in srgb,var(--shb-warn) 50%,transparent);background:color-mix(in srgb,var(--shb-warn) 15%,transparent)}
+.shb-dg-pill[data-status="asked"]{color:var(--shb-warn-ink);border-color:color-mix(in srgb,var(--shb-warn) 40%,transparent)}
+.shb-dg-pill[data-status="idle"]{color:var(--shb-ink-3);border-color:var(--shb-l1);background:transparent}
 .shb-dg-pill[data-status="unread"]{color:var(--shb-done);border-color:color-mix(in srgb,var(--shb-done) 42%,transparent);background:color-mix(in srgb,var(--shb-done) 12%,transparent)}
-.shb-dg-pill[data-status="archived"],.shb-dg-pill[data-status="missing"]{color:var(--dsw-alias-label-tertiary,inherit)}
+.shb-dg-pill[data-status="archived"],.shb-dg-pill[data-status="missing"]{color:var(--shb-ink-3)}
 
 /* The name: two lines, so a long session title stays whole instead of
    ellipsizing to two characters. */
-.shb-dg-name{flex:none;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;overflow-wrap:anywhere;font:var(--dsw-font-xxs-strong-12,600 12px/17px system-ui);color:var(--dsw-alias-label-primary,inherit)}
+.shb-dg-name{flex:none;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;overflow-wrap:anywhere;font:600 12px/17px var(--shb-family);color:var(--shb-ink)}
 /* What the session is carrying: the message it works on, the question it waits
    on, or the newest thing another session said to it. */
-.shb-dg-preview{flex:none;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;overflow-wrap:anywhere;margin-top:2px;font-size:10px;line-height:13px;color:var(--dsw-alias-label-secondary,inherit)}
-.shb-dg-preview[data-empty="true"]{color:var(--dsw-alias-label-tertiary,inherit)}
+.shb-dg-preview{flex:none;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;overflow-wrap:anywhere;margin-top:2px;font:var(--shb-font-micro);color:var(--shb-ink-2)}
+.shb-dg-preview[data-empty="true"]{color:var(--shb-ink-3)}
 
-.shb-dg-bar{position:relative;flex:none;display:flex;align-items:center;gap:5px;height:22px;padding:0 8px;border-top:1px solid var(--shb-l2);background:var(--dsw-alias-bg-base,transparent);font:var(--dsw-font-xxxs-11,400 11px/16px system-ui);color:var(--dsw-alias-label-secondary,inherit);overflow:hidden}
+.shb-dg-bar{position:relative;flex:none;display:flex;align-items:center;gap:5px;height:22px;padding:0 8px;border-top:1px solid var(--shb-l2);background:var(--shb-base);font:var(--shb-font-micro);line-height:16px;color:var(--shb-ink-2);overflow:hidden}
 .shb-dg-activity{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.shb-dg-card[data-status="working"] .shb-dg-activity,.shb-dg-card[data-status="queued"] .shb-dg-activity{color:var(--shb-live)}
-.shb-dg-card[data-status="waiting"] .shb-dg-activity,.shb-dg-card[data-status="asked"] .shb-dg-activity{color:var(--dsw-alias-state-warn-label,var(--shb-warn))}
-.shb-dg-time{flex:none;font-family:var(--ds-font-family-code,monospace);font-size:10px;font-variant-numeric:tabular-nums;color:var(--dsw-alias-label-tertiary,inherit)}
+.shb-dg-card[data-status="working"] .shb-dg-activity,.shb-dg-card[data-status="queued"] .shb-dg-activity{color:var(--shb-accent)}
+.shb-dg-card[data-status="waiting"] .shb-dg-activity,.shb-dg-card[data-status="asked"] .shb-dg-activity{color:var(--shb-warn-ink)}
+.shb-dg-time{flex:none;font-variant-numeric:tabular-nums;color:var(--shb-ink-3)}
 
 /* Working: a light band sweeps the bar, the same motion the conversation's
    shimmer uses. Decoration only — the state word carries the information. */
-.shb-dg-bar[data-running="true"]::after{content:'';position:absolute;top:0;bottom:0;left:0;width:100%;background-image:linear-gradient(90deg,transparent 0%,color-mix(in srgb,var(--shb-live) 20%,transparent) 50%,transparent 100%);transform:translateX(-100%);animation:shb-bar-sweep 1.5s cubic-bezier(.33,0,.67,1) infinite;pointer-events:none}
+.shb-dg-bar[data-running="true"]::after{content:'';position:absolute;top:0;bottom:0;left:0;width:100%;background-image:linear-gradient(90deg,transparent 0%,color-mix(in srgb,var(--shb-accent) 20%,transparent) 50%,transparent 100%);transform:translateX(-100%);animation:shb-bar-sweep 1.5s cubic-bezier(.33,0,.67,1) infinite;pointer-events:none}
 
-/* The foot strip: what an arrow means on the left, the handoff window on the
-   right. Pinned to the bottom, so the legend and the control stay put while a
-   tall diagram scrolls under them. */
-.shb-dg-foot{flex:none;display:flex;align-items:center;gap:8px;padding:6px 12px 8px;border-top:1px solid var(--shb-l1)}
-.shb-dg-legend{flex:1;min-width:0;display:flex;flex-wrap:wrap;gap:2px 12px;color:var(--dsw-alias-label-tertiary,inherit);font:var(--dsw-font-xxxs-11,400 11px/16px system-ui)}
+/* The legend in the foot strip: what an arrow means. The strip is pinned to the
+   bottom, so it stays put while a tall diagram scrolls under it. */
+.shb-dg-legend{flex:1;min-width:0;display:flex;flex-wrap:wrap;gap:2px 12px}
 .shb-dg-legend span{display:inline-flex;align-items:center;gap:5px;white-space:nowrap}
 .shb-dg-legend svg{overflow:visible}
-.shb-legend-line{fill:none;stroke:var(--dsw-alias-label-tertiary,#888);stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round}
-.shb-legend-line[data-state="live"]{stroke:var(--shb-live);stroke-dasharray:4 3}
+.shb-legend-line{fill:none;stroke:var(--shb-ink-3);stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round}
+.shb-legend-line[data-state="live"]{stroke:var(--shb-accent);stroke-dasharray:4 3}
 .shb-legend-line[data-state="waiting"]{stroke:var(--shb-warn);stroke-width:2;stroke-dasharray:4 3}
 
-/* the view switch in the header: Map / Activity. The words go first when the
-   panel is narrow; the glyphs say the same. */
-.shb-segment.shb-views{margin-left:0}
-.shb-views button{position:relative;display:inline-flex;align-items:center;gap:4px;height:22px;padding:0 7px}
-.shb-views button[aria-pressed="true"]{font-weight:500}
-.shb-new-dot{position:absolute;top:2px;right:2px;width:6px;height:6px;border-radius:50%;background:var(--shb-live);box-shadow:0 0 0 1.5px var(--dsw-alias-bg-base,#fff)}
-@container shb (max-width: 420px){.shb-count{display:none}}
-@container shb (max-width: 300px){.shb-view-label{display:none}}
+/* the Activity view: what a row adds to the kit's timeline */
+.shb-filtered{margin:16px var(--shb-gutter)}
+.shb-act-re{margin-top:4px;display:-webkit-box;-webkit-line-clamp:1;-webkit-box-orient:vertical;overflow:hidden;overflow-wrap:anywhere}
+.shb-act-more{display:flex;margin:4px auto 0}
 
-/* the Activity view: one timeline, newest first, a sticky heading per day.
-   Each row is a glyph in its tone, one sentence with both sessions named, the
-   time on the right, then where the step stands and what it said. */
-.shb-act{flex:1;min-width:0;min-height:0;display:flex;flex-direction:column}
-.shb-act-filters{flex:none;display:flex;align-items:stretch;gap:6px;padding:10px 14px;border-bottom:1px solid var(--shb-l1)}
-.shb-root .shb-stat{--shb-tone:var(--dsw-alias-label-tertiary,#888);flex:1 1 0;min-width:0;display:flex;flex-direction:column;align-items:flex-start;gap:1px;padding:6px 8px;border:1px solid color-mix(in srgb,var(--shb-tone) 34%,var(--shb-l1));border-radius:8px;background:color-mix(in srgb,var(--shb-tone) 9%,transparent);cursor:pointer;text-align:left;transition:background .12s ease,border-color .12s ease,opacity .12s ease}
-.shb-root .shb-stat:hover{background:color-mix(in srgb,var(--shb-tone) 16%,transparent)}
-.shb-stat[data-kind="send"]{--shb-tone:var(--shb-live)}
-.shb-stat[data-kind="reply"]{--shb-tone:var(--shb-done)}
-.shb-stat[data-kind="ask"]{--shb-tone:var(--shb-warn)}
-.shb-stat[data-kind="create"]{--shb-tone:var(--shb-ok)}
-.shb-stat-top{display:flex;align-items:center;gap:5px;min-width:0}
-.shb-stat-top svg{flex:none;color:var(--shb-tone)}
-.shb-stat-count{font:var(--dsw-font-xs-strong-14,600 14px/20px system-ui);font-variant-numeric:tabular-nums;color:var(--dsw-alias-label-primary,inherit)}
-.shb-stat-label{max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font:var(--dsw-font-xxxs-11,400 11px/14px system-ui);line-height:14px;color:var(--dsw-alias-label-secondary,inherit)}
-.shb-root .shb-stat[data-off="true"]{border-color:var(--shb-l1);background:transparent}
-.shb-stat[data-off="true"] svg{opacity:.4}
-.shb-stat[data-off="true"] .shb-stat-count,.shb-stat[data-off="true"] .shb-stat-label{color:var(--dsw-alias-label-tertiary,inherit);text-decoration:line-through;text-decoration-color:color-mix(in srgb,currentColor 50%,transparent)}
-.shb-stat[data-empty="true"]{opacity:.5}
-.shb-act-filtered{margin:16px 14px;padding:14px 16px;border:1px dashed var(--shb-l2);border-radius:8px;color:var(--dsw-alias-label-tertiary,inherit);font:400 13px/19px system-ui}
-.shb-act-scroll{flex:1;min-height:0;overflow-x:hidden;overflow-y:auto;overscroll-behavior:contain;padding:0 0 20px;scrollbar-width:thin}
-.shb-act-day-head{position:sticky;top:0;z-index:1;display:flex;align-items:baseline;gap:6px;margin:0;padding:12px 14px 8px;background:var(--dsw-alias-bg-base,#fff);font:var(--dsw-font-xxs-strong-12,600 12px/16px system-ui);line-height:16px;color:var(--dsw-alias-label-primary,inherit)}
-.shb-act-day-count{font-weight:400;font-variant-numeric:tabular-nums;color:var(--dsw-alias-label-tertiary,inherit)}
-.shb-act-list{list-style:none;margin:0;padding:2px 14px 6px}
-.shb-act-item{position:relative;display:flex;gap:10px;padding:0 0 18px}
-.shb-act-item:not(:last-child)::before{content:'';position:absolute;left:11.5px;top:28px;bottom:4px;width:1px;background:var(--shb-l1)}
-.shb-act-item[data-fresh="true"]{animation:shb-act-in .38s cubic-bezier(.2,.9,.25,1.04) backwards}
-.shb-act-icon{flex:none;display:flex;align-items:center;justify-content:center;width:24px;height:24px;border-radius:50%;border:1px solid var(--shb-l2);background:var(--dsw-alias-bg-base,transparent);color:var(--dsw-alias-label-tertiary,inherit)}
-.shb-act-item[data-tone="live"] .shb-act-icon{color:var(--shb-live);border-color:color-mix(in srgb,var(--shb-live) 35%,transparent);background:color-mix(in srgb,var(--shb-live) 8%,var(--dsw-alias-bg-base,#fff))}
-.shb-act-item[data-tone="ok"] .shb-act-icon{color:var(--shb-ok);border-color:color-mix(in srgb,var(--shb-ok) 38%,transparent);background:color-mix(in srgb,var(--shb-ok) 8%,var(--dsw-alias-bg-base,#fff))}
-.shb-act-item[data-tone="done"] .shb-act-icon{color:var(--shb-done);border-color:color-mix(in srgb,var(--shb-done) 35%,transparent);background:color-mix(in srgb,var(--shb-done) 8%,var(--dsw-alias-bg-base,#fff))}
-.shb-act-item[data-tone="warn"] .shb-act-icon{color:var(--dsw-alias-state-warn-label,var(--shb-warn));border-color:color-mix(in srgb,var(--shb-warn) 45%,transparent);background:color-mix(in srgb,var(--shb-warn) 10%,var(--dsw-alias-bg-base,#fff))}
-.shb-act-item[data-tone="error"] .shb-act-icon{color:var(--dsw-alias-state-error-primary,#d33);border-color:color-mix(in srgb,var(--dsw-alias-state-error-primary,#d33) 35%,transparent);background:color-mix(in srgb,var(--dsw-alias-state-error-primary,#d33) 7%,var(--dsw-alias-bg-base,#fff))}
-.shb-act-item[data-tone="neutral"] .shb-act-icon{color:var(--dsw-alias-label-secondary,inherit)}
-.shb-act-main{flex:1;min-width:0;padding-top:2px}
-.shb-act-text{font:400 13px/20px system-ui;color:var(--dsw-alias-label-secondary,inherit);overflow-wrap:anywhere}
-.shb-act-text::after{content:'';display:table;clear:both}
-.shb-root .shb-act-name{display:inline;padding:0;border:0;background:transparent;font:600 13px/20px system-ui;color:var(--dsw-alias-label-primary,inherit);text-align:left;cursor:pointer;overflow-wrap:anywhere}
-.shb-root .shb-act-name:hover{text-decoration:underline;text-underline-offset:2px}
-.shb-root .shb-act-name[data-current="true"]{color:var(--shb-live)}
-.shb-root .shb-act-name[data-gone="true"]{cursor:default;color:var(--dsw-alias-label-tertiary,inherit);text-decoration:line-through;text-decoration-color:color-mix(in srgb,currentColor 45%,transparent)}
-.shb-act-time{float:right;margin-left:10px;font:400 11px/20px system-ui;font-variant-numeric:tabular-nums;color:var(--dsw-alias-label-tertiary,inherit);white-space:nowrap}
-.shb-act-chips{display:flex;flex-wrap:wrap;gap:4px;margin-top:5px}
-.shb-act-chip{display:inline-flex;align-items:center;gap:4px;max-width:100%;height:20px;padding:0 7px;border:1px solid var(--shb-l2);border-radius:5px;font:var(--dsw-font-xxxs-11,400 11px/16px system-ui);color:var(--dsw-alias-label-secondary,inherit);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.shb-act-chip.shb-mono{font-size:11px}
-.shb-act-chip[data-state="running"],.shb-act-chip[data-state="queued"]{color:var(--shb-live);border-color:color-mix(in srgb,var(--shb-live) 40%,transparent);background:color-mix(in srgb,var(--shb-live) 9%,transparent)}
-.shb-act-chip[data-state="queued"]{border-style:dashed;background:transparent}
-.shb-act-chip[data-state="completed"],.shb-act-chip[data-state="answered"]{color:var(--shb-done);border-color:color-mix(in srgb,var(--shb-done) 35%,transparent)}
-.shb-act-chip[data-state="failed"],.shb-act-chip[data-state="partial"]{color:var(--dsw-alias-state-error-primary,#d33);border-color:color-mix(in srgb,var(--dsw-alias-state-error-primary,#d33) 35%,transparent)}
-.shb-act-chip[data-state="waiting"]{color:var(--dsw-alias-state-warn-label,var(--shb-warn));border-color:color-mix(in srgb,var(--shb-warn) 50%,transparent);background:color-mix(in srgb,var(--shb-warn) 12%,transparent)}
-.shb-act-chip[data-state="cancelled"],.shb-act-chip[data-state="oneWay"]{color:var(--dsw-alias-label-tertiary,inherit)}
-.shb-act-item .shb-quote{margin-top:7px;padding:0 0 0 10px;border-left-color:color-mix(in srgb,var(--dsw-alias-label-tertiary,#888) 35%,transparent);font:400 12.5px/19px system-ui;color:var(--dsw-alias-label-secondary,inherit);-webkit-line-clamp:2}
-.shb-act-item[data-tone="live"] .shb-quote{border-left-color:color-mix(in srgb,var(--shb-live) 45%,transparent)}
-.shb-act-item[data-tone="done"] .shb-quote{border-left-color:color-mix(in srgb,var(--shb-done) 45%,transparent)}
-.shb-act-item[data-tone="warn"] .shb-quote{border-left-color:color-mix(in srgb,var(--shb-warn) 55%,transparent)}
-.shb-act-item[data-tone="error"] .shb-quote{border-left-color:color-mix(in srgb,var(--dsw-alias-state-error-primary,#d33) 45%,transparent)}
-.shb-act-re{margin-top:4px;font-size:11.5px;display:-webkit-box;-webkit-line-clamp:1;-webkit-box-orient:vertical;overflow:hidden;overflow-wrap:anywhere}
-.shb-act-more{display:block;margin:4px auto 0}
-@container shb (max-width:340px){.shb-act-filters{gap:4px;padding:8px 12px}.shb-root .shb-stat{align-items:center;padding:6px 4px}.shb-stat-label{display:none}}
-.shb-act-count{flex:1;min-width:0;color:var(--dsw-alias-label-tertiary,inherit);font:var(--dsw-font-xxxs-11,400 11px/16px system-ui);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.shb-segment button:disabled{opacity:.45;cursor:default}
+/* the window: a session's card, opened beside it. It is portaled to <body>,
+   outside the card's root, so it is a kit float: it carries the same colours
+   and type. Only its middle scrolls — a long history never pushes the head or
+   the one action out of the window. */
+.shb-pop-layer{position:fixed;z-index:90}
+.shb-pop{display:flex;flex-direction:column;max-height:min(72vh,460px);padding:12px 14px 0;border:1px solid var(--shb-l2);border-radius:8px;background:var(--shb-layer);box-shadow:var(--dsw-shadow-lv3,0 12px 32px rgba(0,0,0,.22));animation:shb-pop-in .14s cubic-bezier(.2,.8,.3,1)}
+.shb-pop-head{flex:none;display:flex;align-items:center;justify-content:space-between;gap:8px;color:var(--shb-ink-3)}
+.shb-pop-head .shb-eyebrow{color:var(--shb-ink-3)}
+.shb-pop-when{flex:none;font:var(--shb-font-meta);font-variant-numeric:tabular-nums}
+.shb-pop-title{flex:none;display:flex;align-items:center;gap:7px;min-width:0;margin:4px 0 10px}
+.shb-pop-name{flex:1;min-width:0;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;overflow-wrap:anywhere;font:var(--shb-font-strong)}
+.shb-pop-body{flex:1;min-width:0;min-height:0;overflow-x:hidden;overflow-y:auto;overscroll-behavior:contain;padding:8px 0 10px;scrollbar-width:thin}
+.shb-pop-foot{flex:none;padding:10px 0 12px;border-top:1px solid var(--shb-l1)}
+.shb-pop-foot .shb-button{width:100%;height:30px}
+.shb-pop .shb-quote{-webkit-line-clamp:3}
+.shb-pop .shb-timeline{padding:0}
 
-/* empty and loading */
-.shb-empty{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;padding:28px 18px;text-align:center;color:var(--dsw-alias-label-tertiary,inherit)}
-.shb-empty p{margin:0}
-.shb-empty-hint{max-width:340px;font:var(--dsw-font-xxxs-11,400 11px/16px system-ui)}
-.shb-outline{margin-top:4px;height:26px;padding:0 10px;border:1px solid var(--shb-l2);border-radius:6px;background:transparent;cursor:pointer}
-.shb-outline:hover{background:var(--dsw-alias-interactive-bg-hover,rgba(127,127,127,.08))}
-
-/* the window: a session's card, opened beside it — the Tasks popovers' grammar
-   (a letterspaced uppercase head, a glyph-and-name title, a key/value grid, one
-   full-width action). It is portaled to <body>, outside .shb-root, so it
-   carries its own font, box-sizing and the four custom properties the shared
-   rules below read. */
-.shb-pop-layer{--shb-live:var(--dsw-alias-state-business-primary,var(--dsw-alias-brand-primary,#3b82f6));--shb-warn:var(--dsw-alias-state-warn-primary,#d99a06);--shb-l1:var(--dsw-alias-border-l1,rgba(127,127,127,.12));--shb-l2:var(--dsw-alias-border-l2,rgba(127,127,127,.2));position:fixed;z-index:90;box-sizing:border-box;font:var(--dsw-font-xxs-12,400 12px/18px system-ui);color:var(--dsw-alias-label-primary,inherit);-webkit-font-smoothing:antialiased}
-.shb-pop-layer *,.shb-pop-layer *::before,.shb-pop-layer *::after{box-sizing:border-box}
-.shb-pop-layer button{font:inherit;color:inherit}
-.shb-pop-layer :focus-visible{outline:2px solid var(--dsw-alias-interactive-bg-hover-accent,var(--shb-live));outline-offset:-1px}
-.shb-pop{display:flex;flex-direction:column;max-height:min(72vh,420px);padding:10px 12px 0;border:1px solid var(--shb-l2);border-radius:6px;background:var(--dsw-alias-bg-layer-1,#fff);box-shadow:var(--dsw-shadow-lv3,0 12px 32px rgba(0,0,0,.22));animation:shb-pop-in .14s cubic-bezier(.2,.8,.3,1)}
-.shb-pop-head{flex:none;display:flex;align-items:center;justify-content:space-between;gap:8px;font-family:var(--ds-font-family-code,ui-monospace,monospace);font-size:10px;line-height:16px;letter-spacing:.12em;text-transform:uppercase;color:var(--dsw-alias-label-tertiary,inherit)}
-.shb-pop-when{flex:none;letter-spacing:.04em;font-variant-numeric:tabular-nums}
-.shb-pop-title{flex:none;display:flex;align-items:center;gap:6px;min-width:0;margin:4px 0 8px}
-.shb-pop-name{flex:1;min-width:0;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;overflow-wrap:anywhere;font:var(--dsw-font-xxs-strong-12,600 12px/17px system-ui)}
-/* Only the middle scrolls: a long history never pushes the head or the one
-   action out of the window. */
-.shb-pop-body{flex:1;min-width:0;min-height:0;overflow-x:hidden;overflow-y:auto;overscroll-behavior:contain;padding:6px 0;scrollbar-width:thin}
-.shb-pop-foot{flex:none;padding:8px 0 10px;border-top:1px solid var(--shb-l1)}
-.shb-pop .shb-pop-primary{display:flex;align-items:center;justify-content:center;gap:6px;width:100%;height:28px;padding:0 12px;border:0;border-radius:6px;background:var(--dsw-alias-button-primary-fill,var(--dsw-alias-label-primary,#111));color:var(--dsw-alias-bg-base,#fff);cursor:pointer}
-.shb-pop .shb-pop-primary:hover{opacity:.9}
-
-.shb-facts{flex:none;display:grid;grid-template-columns:auto 1fr;gap:3px 10px;margin:0;font:var(--dsw-font-xxxs-11,400 11px/15px system-ui)}
-.shb-facts dt{color:var(--dsw-alias-label-tertiary,inherit)}
-.shb-facts dd{margin:0;min-width:0;display:flex;flex-direction:column;color:var(--dsw-alias-label-secondary,inherit)}
-.shb-facts dd.shb-id-row{flex-direction:row;align-items:center;flex-wrap:wrap;gap:6px}
-.shb-link{display:inline-flex;align-items:center;gap:3px;padding:0;border:0;background:transparent;color:var(--dsw-alias-label-secondary,inherit);font:var(--dsw-font-xxxs-11,400 11px/16px system-ui);cursor:pointer}
-.shb-link:hover{color:var(--dsw-alias-label-primary,inherit);text-decoration:underline}
-.shb-section{margin-top:14px}
+.shb-facts{flex:none;display:grid;grid-template-columns:auto 1fr;gap:3px 12px;margin:0;padding-bottom:10px;border-bottom:1px solid var(--shb-l1);font:var(--shb-font-meta)}
+.shb-facts dt{color:var(--shb-ink-3)}
+.shb-facts dd{margin:0;min-width:0;display:flex;flex-direction:column;color:var(--shb-ink-2)}
+.shb-facts dd.shb-id-row{flex-direction:row;align-items:center;flex-wrap:wrap;gap:2px 8px}
+.shb-link{display:inline-flex;align-items:center;gap:3px;padding:0;border:0;background:transparent;color:var(--shb-ink-2);font:var(--shb-font-meta);cursor:pointer}
+.shb-link:hover{color:var(--shb-ink);text-decoration:underline}
+.shb-section{margin-top:16px}
 .shb-pop-body>.shb-section:first-child{margin-top:2px}
-.shb-section h3{margin:0 0 6px;font:var(--dsw-font-xxxs-strong-11,600 11px/16px system-ui);color:var(--dsw-alias-label-secondary,inherit)}
-.shb-name{display:inline;max-width:100%;padding:0;border:0;background:transparent;font-weight:600;text-align:left;cursor:pointer;overflow-wrap:anywhere}
-.shb-name:hover{text-decoration:underline;text-underline-offset:2px}
-.shb-quote{margin-top:2px;padding-left:8px;border-left:2px solid var(--shb-l2);color:var(--dsw-alias-label-secondary,inherit);display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden;overflow-wrap:anywhere}
-.shb-clamp{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;overflow-wrap:anywhere;margin-top:2px}
+.shb-section h3{margin:0 0 8px}
+.shb-clamp{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;overflow-wrap:anywhere;margin-top:3px}
 .shb-now{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:6px}
-.shb-now>li{display:flex;flex-direction:column;gap:2px;padding:8px 10px;border:1px solid var(--shb-l2);border-radius:6px}
-.shb-now>li[data-tone="live"]{border-color:color-mix(in srgb,var(--shb-live) 40%,transparent)}
-.shb-now>li[data-tone="waiting"]{border-color:color-mix(in srgb,var(--shb-warn) 55%,transparent);background:color-mix(in srgb,var(--shb-warn) 7%,transparent)}
-.shb-links{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:2px}
-.shb-links>li{display:flex;align-items:flex-start;gap:8px;padding:4px 2px}
-.shb-link-dir{flex:none;display:flex;align-items:center;justify-content:center;width:20px;height:20px;border-radius:5px;border:1px solid var(--shb-l2);color:var(--dsw-alias-label-tertiary,inherit)}
-.shb-link-dir[data-state="live"],.shb-link-dir[data-state="queued"]{color:var(--shb-live)}
-.shb-link-dir[data-state="waiting"]{color:var(--shb-warn)}
+.shb-now>li{display:flex;flex-direction:column;gap:2px;padding:8px 10px;border:1px solid color-mix(in srgb,var(--shb-tone,transparent) 45%,var(--shb-l2));border-radius:8px}
+.shb-now>li[data-tone="warn"]{background:color-mix(in srgb,var(--shb-warn) 7%,transparent)}
+.shb-now .shb-quote{margin-top:2px}
+.shb-links{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:8px}
+.shb-links>li{display:flex;align-items:flex-start;gap:10px}
+.shb-link-dir{flex:none;display:flex;align-items:center;justify-content:center;width:24px;height:24px;border-radius:6px;border:1px solid color-mix(in srgb,var(--shb-tone,var(--shb-ink-3)) 36%,var(--shb-l1));color:var(--shb-tone-ink,var(--shb-ink-3))}
 .shb-link-main{flex:1;min-width:0;display:flex;flex-direction:column}
-.shb-link-time{flex:none;padding-top:1px}
-.shb-history{list-style:none;margin:0;padding:0}
-.shb-history>li{position:relative;display:flex;gap:8px;padding:0 0 12px}
-.shb-history>li:not(:last-child)::before{content:'';position:absolute;left:9.5px;top:22px;bottom:2px;width:1px;background:var(--shb-l2)}
-.shb-history-icon{flex:none;display:flex;align-items:center;justify-content:center;width:20px;height:20px;border-radius:50%;border:1px solid var(--shb-l2);background:var(--dsw-alias-bg-base,transparent);color:var(--dsw-alias-label-tertiary,inherit)}
-.shb-history>li[data-kind="request"] .shb-history-icon{color:var(--shb-warn)}
-.shb-history-main{flex:1;min-width:0}
-.shb-history-head{display:flex;align-items:baseline;gap:6px;flex-wrap:wrap;line-height:20px}
-.shb-history-title{min-width:0}
-.shb-history-time{margin-left:auto}
+.shb-link-time{flex:none;line-height:20px}
 
-@keyframes shb-spin{to{transform:rotate(360deg)}}
-@keyframes shb-flow{to{stroke-dashoffset:-11}}
 @keyframes shb-flow-back{to{stroke-dashoffset:8}}
 @keyframes shb-comet{0%{offset-distance:0%;opacity:0}8%{opacity:1}88%{opacity:1}100%{offset-distance:100%;opacity:0}}
-@keyframes shb-pulse{0%,100%{opacity:1}50%{opacity:.35}}
 /* A card ARRIVES: a small rise and scale-up with a slight overshoot, staggered
    by the graph's inline delay, so a card that a poll adds reads as motion and
    not as a repaint. Mount-only — the page's own poll never replays it. */
 @keyframes shb-card-in{from{opacity:0;transform:translateY(6px) scale(.965)}to{opacity:1;transform:none}}
 @keyframes shb-bar-sweep{0%{transform:translateX(-100%)}66.6667%,100%{transform:translateX(100%)}}
 @keyframes shb-pop-in{from{opacity:0;transform:translateY(4px) scale(.985)}to{opacity:1;transform:none}}
-/* A row that a poll brings slides in from the top, so new activity reads as arriving. */
-@keyframes shb-act-in{from{opacity:0;transform:translateY(-6px)}to{opacity:1;transform:none}}
-/* Motion is decoration everywhere in this page: every state it draws is also
-   written in words and colour. */
 @media (prefers-reduced-motion: reduce){
-  .shb-dot svg,.shb-dg-edge,.shb-dg-card,.shb-dg-bar::after,.shb-pulse,.shb-icon-button svg,.shb-pop,.shb-act-item{animation:none!important}
   .shb-dg-comet{display:none}
-  .shb-dg-slot,.shb-dg-chip{transition:none!important}
 }
 `
 
