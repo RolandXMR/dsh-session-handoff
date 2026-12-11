@@ -4,11 +4,13 @@
  * A "Sessions" tab in Better Sidebar's side card (beside Files, Tasks, and
  * Side chat), drawn in the same language as its Tasks tab. It answers two
  * questions at a glance: which sessions are working right now, and which
- * session handed work to which.
+ * session handed work to which. A second view lists what happened between
+ * them.
  *
- * - Header: the page name, how many sessions work or wait for an answer, how
- *   many cards the diagram draws, and refresh.
- * - Toolbar: Working / Linked, and how far back handoffs count.
+ * - Header: the Map / Activity switch (a dot marks unseen activity), how many
+ *   sessions work or wait for an answer, how many cards the diagram draws,
+ *   and refresh.
+ * - The strip at the bottom: the legend and how far back handoffs count.
  * - The diagram: every session is a card, a sender above the sessions it
  *   handed work to, and every handoff an arrow whose colour and motion carry
  *   its state; this conversation is marked, and a group of sessions that share
@@ -17,6 +19,11 @@
  *   session is doing now, the sessions it is linked to, and its handoff
  *   history, with Open session to switch to it. The page itself never changes
  *   under the reader; Escape or a click outside closes the window.
+ * - Activity: a day-grouped feed, newest first, of sessions creating,
+ *   messaging, replying to, asking, answering, commanding, archiving, and
+ *   deleting one another, from the Host's activity log (backfilled from the
+ *   transcript history). Names open the same window; the bottom strip scopes
+ *   it to all sessions or this conversation.
  *
  * Without Better Sidebar the same view registers as a tab of DSH's own right
  * sidebar. Data comes from the Host route `api/session-handoff/board`,
@@ -149,6 +156,52 @@ window.__ModuleLoader__.load({
         'history.status.failed': 'failed',
         'history.status.cancelled': 'cancelled',
         'select': 'Show details of {name}',
+        'view.label': 'View',
+        'view.map': 'Map',
+        'view.activity': 'Activity',
+        'view.activityNew': 'Activity: new since you last looked',
+        'act.create': '{from} created {to}',
+        'act.send': '{from} sent a message to {to}',
+        'act.reply.completed': '{from} replied to {to}',
+        'act.reply.failed': '{from} failed on the task from {to}',
+        'act.reply.cancelled': '{from} stopped the task from {to}',
+        'act.request.approval': '{from} asked {to} to approve a tool',
+        'act.request.question': '{from} asked {to} a question',
+        'act.answer.allowed-once': '{from} allowed the tool {to} asked for',
+        'act.answer.rejected': '{from} denied the tool {to} asked for',
+        'act.answer.passed-to-user': '{from} passed the request from {to} to the user',
+        'act.answer.answered': '{from} answered {to}',
+        'act.command.compact': '{from} compacted {to}',
+        'act.command.model': '{from} switched the model of {to}',
+        'act.command.permission': '{from} changed the permission of {to}',
+        'act.archive': '{from} archived {to}',
+        'act.unarchive': '{from} unarchived {to}',
+        'act.delete': '{from} deleted {to}',
+        'act.state.queued': 'Queued',
+        'act.state.running': 'Working on it',
+        'act.state.completed': 'Replied',
+        'act.state.failed': 'Failed',
+        'act.state.cancelled': 'Cancelled',
+        'act.state.oneWay': 'One-way',
+        'act.state.waiting': 'Waiting for an answer',
+        'act.state.answered': 'Answered',
+        'act.state.partial': 'Partly deleted',
+        'act.steer': 'Joined the running turn',
+        'act.permission': 'Permission: {value}',
+        'act.tool': 'Tool: {tool}',
+        'act.re': 'Re “{text}”',
+        'act.you': 'This conversation',
+        'act.scope.label': 'Show the activity of',
+        'act.scope.all': 'All sessions',
+        'act.scope.here': 'This conversation',
+        'act.count.one': '1 event',
+        'act.count.other': '{count} events',
+        'act.more': 'Show {count} earlier',
+        'act.empty': 'No activity yet.',
+        'act.emptyHere': 'This conversation has not worked with another session yet.',
+        'act.emptyHint': 'Each time a session creates another, sends it a message, gets its reply, or answers its question, the step is recorded here, newest first.',
+        'act.today': 'Today',
+        'act.yesterday': 'Yesterday',
       },
       zh: {
         'title': '会话',
@@ -259,6 +312,52 @@ window.__ModuleLoader__.load({
         'history.status.failed': '失败',
         'history.status.cancelled': '已取消',
         'select': '查看 {name} 的详情',
+        'view.label': '视图',
+        'view.map': '关系图',
+        'view.activity': '动态',
+        'view.activityNew': '动态：有新记录',
+        'act.create': '{from} 创建了 {to}',
+        'act.send': '{from} 向 {to} 发送了消息',
+        'act.reply.completed': '{from} 回复了 {to}',
+        'act.reply.failed': '{from} 处理 {to} 交来的任务失败',
+        'act.reply.cancelled': '{from} 停止了 {to} 交来的任务',
+        'act.request.approval': '{from} 请 {to} 批准一个工具',
+        'act.request.question': '{from} 向 {to} 提了一个问题',
+        'act.answer.allowed-once': '{from} 批准了 {to} 请求的工具',
+        'act.answer.rejected': '{from} 拒绝了 {to} 请求的工具',
+        'act.answer.passed-to-user': '{from} 把 {to} 的请求转给了用户',
+        'act.answer.answered': '{from} 答复了 {to}',
+        'act.command.compact': '{from} 压缩了 {to} 的上下文',
+        'act.command.model': '{from} 切换了 {to} 的模型',
+        'act.command.permission': '{from} 更改了 {to} 的权限',
+        'act.archive': '{from} 归档了 {to}',
+        'act.unarchive': '{from} 取消归档了 {to}',
+        'act.delete': '{from} 删除了 {to}',
+        'act.state.queued': '排队中',
+        'act.state.running': '处理中',
+        'act.state.completed': '已回复',
+        'act.state.failed': '失败',
+        'act.state.cancelled': '已取消',
+        'act.state.oneWay': '单向消息',
+        'act.state.waiting': '等待答复',
+        'act.state.answered': '已答复',
+        'act.state.partial': '部分删除',
+        'act.steer': '插入了正在运行的回合',
+        'act.permission': '权限：{value}',
+        'act.tool': '工具：{tool}',
+        'act.re': '关于“{text}”',
+        'act.you': '当前对话',
+        'act.scope.label': '显示哪些会话的动态',
+        'act.scope.all': '全部会话',
+        'act.scope.here': '当前对话',
+        'act.count.one': '1 条动态',
+        'act.count.other': '{count} 条动态',
+        'act.more': '显示更早的 {count} 条',
+        'act.empty': '还没有动态。',
+        'act.emptyHere': '当前对话还没有与其他会话往来。',
+        'act.emptyHint': '一个会话创建另一个会话、给它发消息、收到它的回复或答复它的问题时，每一步都会记录在这里，最新的在最上面。',
+        'act.today': '今天',
+        'act.yesterday': '昨天',
       },
     }
 
@@ -352,6 +451,18 @@ window.__ModuleLoader__.load({
         return () => clearInterval(timer)
       }, [ms])
       return now
+    }
+
+    /** The view the reader last chose, and how far the Activity view has been read. */
+    const VIEW_KEY = 'dsh-session-handoff:view'
+    const SEEN_KEY = 'dsh-session-handoff:activity-seen'
+
+    function readStored(key) {
+      try { return window.localStorage.getItem(key) } catch { return null }
+    }
+
+    function writeStored(key, value) {
+      try { window.localStorage.setItem(key, value) } catch { /* storage is off; the choice lasts this page */ }
     }
 
     // ---- wording -------------------------------------------------------------
@@ -883,6 +994,20 @@ window.__ModuleLoader__.load({
     const AskIcon = () => h(Icon, { size: 12 }, h('circle', { cx: 12, cy: 12, r: 9 }), h('path', { d: 'M9.5 9.5a2.5 2.5 0 1 1 3.5 2.3c-.6.3-1 .8-1 1.5v.2M12 17h.01' }))
     const CopyIcon = () => h(Icon, { size: 12 }, h('rect', { x: 8, y: 8, width: 12, height: 12, rx: 2 }), h('path', { d: 'M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2' }))
     const OpenIcon = () => h(Icon, { size: 13, d: 'M14 4h6v6M20 4l-9 9M18 14v4a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4' })
+    const MapIcon = () => h(Icon, { size: 13 }, h('rect', { x: 3, y: 3.5, width: 7, height: 5.5, rx: 1.4 }), h('rect', { x: 14, y: 15, width: 7, height: 5.5, rx: 1.4 }), h('path', { d: 'M6.5 9v3.5a2 2 0 0 0 2 2h5.5' }))
+    const ListIcon = () => h(Icon, { size: 13, d: 'M9 6h11M9 12h11M9 18h11M4.5 6h.01M4.5 12h.01M4.5 18h.01' })
+    /** One glyph per kind of activity, drawn in the row's tone. */
+    const ACT_ICON = {
+      create: () => h(Icon, { size: 12, d: 'M12 5v14M5 12h14' }),
+      send: () => h(Icon, { size: 12, d: 'M20.5 3.5 3.5 10.6l6.8 2.6 2.6 6.8 7.6-16.5ZM10.3 13.2l4.4-4.4' }),
+      reply: ReplyIcon,
+      request: AskIcon,
+      answer: () => h(Icon, { size: 12, d: 'M5 12.5 9.5 17 19 7.5' }),
+      command: () => h(Icon, { size: 12, d: 'M5 7l5 5-5 5M12.5 17H19' }),
+      archive: () => h(Icon, { size: 12 }, h('rect', { x: 3.5, y: 4, width: 17, height: 4.5, rx: 1 }), h('path', { d: 'M5 8.5V19a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V8.5M10 12.5h4' })),
+      unarchive: () => h(Icon, { size: 12 }, h('rect', { x: 3.5, y: 4, width: 17, height: 4.5, rx: 1 }), h('path', { d: 'M5 8.5V19a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V8.5M12 17v-5M9.5 14.5 12 12l2.5 2.5' })),
+      delete: () => h(Icon, { size: 12, d: 'M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3' }),
+    }
 
     /** Tab glyph: one session handing work to two others, in the theme's accent. */
     function TabGlyph(size) {
@@ -1534,6 +1659,283 @@ window.__ModuleLoader__.load({
           : null)
     }
 
+    // ---- the activity view ---------------------------------------------------------
+
+    /** Rows the Activity view draws before it asks to show earlier ones. */
+    const ACT_PAGE = 80
+
+    /**
+     * Everything sessions did to each other, newest first. The Host's activity
+     * log is the record from the moment it began (`activity.since`); before
+     * that, the handoffs read back from the transcripts stand in for it, so the
+     * view starts out with the history instead of empty.
+     *
+     * Each row also learns where it stands now: a message whose turn is still
+     * queued or running, or whose reply came back; a request still waiting or
+     * already answered.
+     */
+    /**
+     * A forked session carries a copy of its parent's transcript, so a handoff
+     * read from the logs can show up once per copy: the same sender, instant,
+     * and text, addressed to the parent and to each fork. Keep one — the copy
+     * whose recipient sent the other side a message, when one did.
+     */
+    function dropForkCopies(items) {
+      const legacy = items.filter(item => item.id.startsWith('h:'))
+      const sent = new Set(legacy.filter(item => item.kind === 'send').map(item => `${item.from}>${item.to}`))
+      const groups = new Map()
+      for (const item of legacy) {
+        const key = `${item.kind}|${item.from}|${item.time}|${item.text ?? ''}`
+        groups.set(key, [...(groups.get(key) ?? []), item])
+      }
+      const drop = new Set()
+      for (const group of groups.values()) {
+        if (group.length < 2) continue
+        const keep = group.find(item => sent.has(`${item.to}>${item.from}`)) ?? group[0]
+        for (const item of group) if (item !== keep) drop.add(item)
+      }
+      if (drop.size > 0) items.splice(0, items.length, ...items.filter(item => !drop.has(item)))
+    }
+
+    function buildActivity(data) {
+      const since = timeOf(data?.activity?.since) || Infinity
+      const items = []
+      for (const entry of data?.activity?.entries ?? []) items.push({ ...entry, time: timeOf(entry.at) })
+      for (const event of data?.events ?? []) {
+        const time = timeOf(event.at)
+        if (time >= since) continue
+        items.push({
+          id: `h:${event.id}`,
+          kind: event.kind === 'message' ? 'send' : event.kind,
+          from: event.from,
+          to: event.to,
+          fromTitle: event.fromTitle,
+          time,
+          text: event.preview,
+          re: event.re,
+          status: event.status,
+          ...(event.kind === 'request' ? { ask: /^Tool approval: /u.test(event.preview ?? '') ? 'approval' : 'question' } : {}),
+        })
+      }
+      dropForkCopies(items)
+      items.sort((left, right) => right.time - left.time)
+      // A row that missed a title borrows the newest one another row knew, so
+      // a session that is gone still reads by name instead of by id.
+      const titles = new Map()
+      for (const item of items) {
+        if (item.fromTitle && !titles.has(item.from)) titles.set(item.from, item.fromTitle)
+        if (item.toTitle && !titles.has(item.to)) titles.set(item.to, item.toTitle)
+      }
+      for (const item of items) {
+        if (!item.fromTitle && titles.has(item.from)) item.fromTitle = titles.get(item.from)
+        if (!item.toTitle && titles.has(item.to)) item.toTitle = titles.get(item.to)
+      }
+      const replies = new Map()
+      const answered = new Set()
+      for (const item of items) {
+        if (item.kind === 'reply' && item.messageId !== undefined && !replies.has(item.messageId)) replies.set(item.messageId, item.status)
+        if (item.kind === 'answer' && item.requestId !== undefined) answered.add(item.requestId)
+      }
+      const running = new Map((data?.live?.messages ?? []).map(message => [message.messageId, message.state]))
+      const waiting = new Set((data?.live?.requests ?? []).map(request => request.requestId))
+      for (const item of items) {
+        if (item.kind === 'send' && item.messageId !== undefined) {
+          item.state = running.has(item.messageId) ? (running.get(item.messageId) === 'running' ? 'running' : 'queued')
+            : replies.get(item.messageId) ?? (item.oneWay === true ? 'oneWay' : undefined)
+        } else if (item.kind === 'request' && item.requestId !== undefined) {
+          item.state = waiting.has(item.requestId) ? 'waiting' : answered.has(item.requestId) ? 'answered' : undefined
+        } else if (item.kind === 'delete' && item.status === 'partial') {
+          item.state = 'partial'
+        }
+      }
+      return items
+    }
+
+    /** The dictionary key of one row's sentence. */
+    function activityKey(item) {
+      switch (item.kind) {
+        case 'reply': return `act.reply.${KNOWN_STATUS.has(item.status) ? item.status : 'completed'}`
+        case 'request': return `act.request.${item.ask === 'approval' ? 'approval' : 'question'}`
+        case 'answer': return `act.answer.${['allowed-once', 'rejected', 'passed-to-user'].includes(item.outcome) ? item.outcome : 'answered'}`
+        case 'command': return `act.command.${['model', 'permission'].includes(item.command) ? item.command : 'compact'}`
+        default: return `act.${item.kind}`
+      }
+    }
+
+    /** The colour a row's glyph carries: what kind of news it is. */
+    function activityTone(item) {
+      if (item.kind === 'reply') return item.status === 'failed' ? 'error' : item.status === 'cancelled' ? 'muted' : 'done'
+      if (item.kind === 'request') return 'warn'
+      if (item.kind === 'create' || item.kind === 'send') return 'live'
+      if (item.kind === 'delete') return 'error'
+      if (item.kind === 'archive' || item.kind === 'unarchive') return 'muted'
+      return 'neutral'
+    }
+
+    /** "Today", "Yesterday", or the date, for the heading over one day's rows. */
+    function dayLabel(ms, now, t) {
+      const day = new Date(ms)
+      const today = new Date(now)
+      const start = date => new Date(date.getFullYear(), date.getMonth(), date.getDate()).getTime()
+      const back = Math.round((start(today) - start(day)) / 86_400_000)
+      if (back === 0) return t('act.today')
+      if (back === 1) return t('act.yesterday')
+      try {
+        return day.toLocaleDateString(undefined, { month: 'short', day: 'numeric', weekday: 'short', ...(day.getFullYear() === today.getFullYear() ? {} : { year: 'numeric' }) })
+      } catch { return day.toDateString() }
+    }
+
+    /** A row's time: how long ago within the hour, the clock time after that. */
+    function rowTime(ms, now, t) {
+      if (now - ms < 3_600_000) return relativeTime(ms, now, t)
+      try { return new Date(ms).toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' }) } catch { return '' }
+    }
+
+    /**
+     * A message as one quiet preview line: agents write Markdown, and its marks
+     * (bold, code ticks, headings, table rules) are noise in a two-line quote.
+     */
+    function plainPreview(text) {
+      if (typeof text !== 'string') return ''
+      return text
+        .replace(/\*\*|__|`/gu, '')
+        .replace(/(^|\s)#{1,6}\s+/gu, '$1')
+        .replace(/\|?(\s*:?-{3,}:?\s*\|)+/gu, ' ')
+        .replace(/\s*\|\s*/gu, ' · ')
+        .replace(/(\s*·)+\s*/gu, ' · ')
+        .replace(/\s+/gu, ' ')
+        .trim()
+        .replace(/^·\s*|\s*·$/gu, '')
+    }
+
+    /** Put two clickable session names into one sentence: "{from} sent a message to {to}". */
+    function Phrase({ text, from, to }) {
+      return h(React.Fragment, null, String(text).split(/([\u0001\u0002])/u).map((part, index) => (
+        part === '\u0001' ? h(React.Fragment, { key: index }, from)
+          : part === '\u0002' ? h(React.Fragment, { key: index }, to)
+            : part)))
+    }
+
+    /**
+     * A session named in a row. Its current title when the Sessions list still
+     * has it, else the title the log kept, else its short id. A session the
+     * list no longer has cannot open a window, so it is plain text.
+     */
+    function ActName({ id, title, model, t, currentId, onPick }) {
+      const session = model.sessions.get(id)
+      const known = typeof session?.title === 'string' && session.title.trim() !== ''
+      const name = known ? sessionName(session, t) : typeof title === 'string' && title.trim() !== '' ? title.trim() : sessionName({ id }, t)
+      const here = id === currentId
+      const tip = here ? `${name} · ${t('act.you')}` : name
+      if (session?.known !== true) return h('span', { className: 'shb-act-name', 'data-gone': 'true', title: tip }, name)
+      return h('button', {
+        type: 'button',
+        className: 'shb-act-name',
+        'data-current': here ? 'true' : undefined,
+        title: tip,
+        'aria-haspopup': 'dialog',
+        onClick: event => onPick(id, event.currentTarget),
+      }, name)
+    }
+
+    /** The marks under a row's sentence: where the step stands now, and its settings. */
+    function activityChips(item, t) {
+      const chips = []
+      if (item.state !== undefined) chips.push({ key: 'state', state: item.state, text: t(`act.state.${item.state}`) })
+      if (item.kind === 'send' && item.mode === 'steer') chips.push({ key: 'steer', text: t('act.steer') })
+      if (item.kind === 'send' && typeof item.permission === 'string') chips.push({ key: 'perm', text: t('act.permission', { value: item.permission }), mono: true })
+      if (item.kind === 'create' && typeof item.workspace === 'string') {
+        const base = item.workspace.split(/[\\/]/u).filter(Boolean).at(-1) ?? item.workspace
+        chips.push({ key: 'ws', text: base, title: item.workspace, mono: true })
+      }
+      if (item.kind === 'request' && item.ask === 'approval' && typeof item.tool === 'string') chips.push({ key: 'tool', text: t('act.tool', { tool: item.tool }), mono: true })
+      if (item.kind === 'command' && typeof item.value === 'string') chips.push({ key: 'value', text: item.value, mono: true })
+      return chips
+    }
+
+    /**
+     * The Activity view: a timeline of what sessions did to each other — one
+     * created another, sent it a message, got its reply, answered its
+     * question — newest first and grouped by day. Each sentence names both
+     * sessions; a name opens the same window a card does. The foot strip
+     * narrows the list to this conversation.
+     */
+    function ActivityView({ model, items, t, now, currentId, onPick }) {
+      const [scope, setScope] = useState('all')
+      const [shown, setShown] = useState(ACT_PAGE)
+      // Rows already on screen when the view opened do not animate in; only the
+      // ones a poll brings do, so new activity reads as arriving.
+      const seen = useRef(null)
+      if (seen.current === null) seen.current = new Set(items.map(item => item.id))
+      useEffect(() => { setShown(ACT_PAGE) }, [scope])
+      const visible = useMemo(() => (scope === 'here' && currentId !== null
+        ? items.filter(item => item.from === currentId || item.to === currentId)
+        : items), [items, scope, currentId])
+      const page = visible.slice(0, shown)
+      const groups = []
+      for (const item of page) {
+        const label = dayLabel(item.time, now, t)
+        if (groups.at(-1)?.label !== label) groups.push({ label, items: [] })
+        groups.at(-1).items.push(item)
+      }
+      const scopeControl = h('div', { className: 'shb-segment', role: 'group', 'aria-label': t('act.scope.label') },
+        ['all', 'here'].map(key => h('button', {
+          key,
+          type: 'button',
+          'aria-pressed': scope === key,
+          disabled: key === 'here' && currentId === null,
+          onClick: () => setScope(key),
+        }, t(`act.scope.${key}`))))
+      const name = (id, title) => h(ActName, { id, title, model, t, currentId, onPick })
+
+      return h('div', { className: 'shb-act' },
+        h('div', { className: 'shb-act-scroll' },
+          visible.length === 0
+            ? h('div', { className: 'shb-empty' },
+              h('p', null, t(scope === 'here' ? 'act.emptyHere' : 'act.empty')),
+              h('p', { className: 'shb-empty-hint' }, t('act.emptyHint')))
+            : h(React.Fragment, null,
+              groups.map(group => h('section', { key: group.label, className: 'shb-act-day' },
+                h('h4', { className: 'shb-act-day-head' }, group.label),
+                h('ol', { className: 'shb-act-list' }, group.items.map(item => {
+                  const Glyph = ACT_ICON[item.kind] ?? ACT_ICON.command
+                  const chips = activityChips(item, t)
+                  const quote = item.kind === 'request' && item.ask === 'approval' ? '' : plainPreview(item.text)
+                  return h('li', {
+                    key: item.id,
+                    className: 'shb-act-item',
+                    'data-kind': item.kind,
+                    'data-tone': activityTone(item),
+                    'data-fresh': seen.current.has(item.id) ? undefined : 'true',
+                  },
+                  h('span', { className: 'shb-act-icon' }, h(Glyph)),
+                  h('div', { className: 'shb-act-main' },
+                    h('div', { className: 'shb-act-head' },
+                      h('span', { className: 'shb-act-text' },
+                        h(Phrase, {
+                          text: t(activityKey(item), { from: '\u0001', to: '\u0002' }),
+                          from: name(item.from, item.fromTitle),
+                          to: name(item.to, item.toTitle),
+                        })),
+                      h('time', { className: 'shb-act-time', dateTime: new Date(item.time).toISOString(), title: absoluteTime(item.time) }, rowTime(item.time, now, t))),
+                    chips.length === 0 ? null : h('div', { className: 'shb-act-chips' }, chips.map(chip => h('span', {
+                      key: chip.key,
+                      className: `shb-act-chip${chip.mono ? ' shb-mono' : ''}`,
+                      'data-state': chip.state,
+                      title: chip.title,
+                    }, chip.state === 'running' ? h('span', { className: 'shb-pulse' }) : null, chip.text))),
+                    quote ? h('div', { className: 'shb-quote' }, quote) : null,
+                    item.kind === 'reply' && item.re ? h('div', { className: 'shb-faint shb-act-re' }, t('act.re', { text: item.re })) : null))
+                })))),
+              visible.length > page.length
+                ? h('button', { type: 'button', className: 'shb-outline shb-act-more', onClick: () => setShown(count => count + ACT_PAGE) },
+                  t('act.more', { count: Math.min(ACT_PAGE, visible.length - page.length) }))
+                : null)),
+        h('div', { className: 'shb-dg-foot' },
+          h('span', { className: 'shb-act-count' }, plural(t, 'act.count', visible.length)),
+          scopeControl))
+    }
+
     // ---- the tab -----------------------------------------------------------------
 
     function makeTab(ctx, t) {
@@ -1547,7 +1949,27 @@ window.__ModuleLoader__.load({
         const [windowKey, setWindowKey] = useState('week')
         const [selected, setSelected] = useState(null)
         const [spinning, setSpinning] = useState(false)
+        const [view, setViewState] = useState(() => readStored(VIEW_KEY) === 'activity' ? 'activity' : 'map')
         const model = useMemo(() => buildModel(board.data, WINDOWS[windowKey], Date.now()), [board.data, windowKey])
+        const activity = useMemo(() => buildActivity(board.data), [board.data])
+        // The Activity tab carries a dot while it holds rows the reader has not
+        // seen: newer than the newest row on screen the last time it was open.
+        // The first load ever counts as seen, so the dot means news.
+        const newest = activity[0]?.time ?? 0
+        const [seenAt, setSeenAt] = useState(() => Number(readStored(SEEN_KEY)) || 0)
+        const loaded = board.data !== null
+        useEffect(() => {
+          if (!loaded) return
+          const next = view === 'activity' || seenAt === 0 ? Math.max(newest, 1) : seenAt
+          if (next <= seenAt) return
+          setSeenAt(next)
+          writeStored(SEEN_KEY, String(next))
+        }, [loaded, view, newest, seenAt])
+        const setView = useCallback(next => {
+          setViewState(next)
+          setSelected(null)
+          writeStored(VIEW_KEY, next)
+        }, [])
         const rank = useCallback(id => {
           const fact = model.facts.get(id)
           return (STATUS_RANK[fact?.status] ?? 9) * 1e13 - Math.max(fact?.lastHandoff ?? 0, timeOf(model.sessions.get(id)?.updatedAt))
@@ -1595,6 +2017,8 @@ window.__ModuleLoader__.load({
         const rootRef = useRef(null)
         const selectedRef = useRef(null)
         selectedRef.current = selected
+        const viewRef = useRef(view)
+        viewRef.current = view
         const cardOf = useCallback(id => {
           const root = rootRef.current
           if (root === null) return null
@@ -1603,12 +2027,13 @@ window.__ModuleLoader__.load({
         }, [])
         // A session named inside the window re-anchors the window to that
         // session's card when the diagram draws one; otherwise it stays where it
-        // is and only changes what it says.
+        // is and only changes what it says. In the Activity view the window
+        // hangs from the name that was clicked.
         const select = useCallback((id, element) => {
-          const el = element ?? cardOf(id)
+          const el = element ?? (viewRef.current === 'map' ? cardOf(id) : null)
           setSelected(current => el !== null
-            ? { id, el, anchorId: id }
-            : current === null ? null : { id, el: current.el, anchorId: current.anchorId })
+            ? { id, el, anchorId: id, view: viewRef.current }
+            : current === null ? null : { ...current, id })
         }, [cardOf])
         const close = useCallback(reason => {
           const el = selectedRef.current?.el ?? null
@@ -1622,7 +2047,7 @@ window.__ModuleLoader__.load({
         // ties it to one still at work — takes the window with it, instead of
         // leaving it pinned to nothing.
         useEffect(() => {
-          if (selected !== null && !nodeIds.includes(selected.anchorId)) setSelected(null)
+          if (selected !== null && selected.view === 'map' && !nodeIds.includes(selected.anchorId)) setSelected(null)
         }, [nodeIds, selected])
 
         const firstLoad = board.data === null
@@ -1631,12 +2056,26 @@ window.__ModuleLoader__.load({
         const subject = firstLoad ? ''
           : [counts.working > 0 ? plural(t, 'head.working', counts.working) : t('head.none'), counts.waiting > 0 ? plural(t, 'head.waiting', counts.waiting) : null].filter(Boolean).join(' · ')
 
+        // The tab already says "Sessions", so the header's first place goes to
+        // the two ways of reading it: the Map of who works for whom, and the
+        // Activity of what they did, in order.
         const header = h('div', { className: 'shb-header' },
+          h('div', { className: 'shb-segment shb-views', role: 'tablist', 'aria-label': t('view.label') },
+            [['map', MapIcon], ['activity', ListIcon]].map(([key, Glyph]) => {
+              const fresh = key === 'activity' && view !== 'activity' && newest > seenAt
+              return h('button', {
+                key,
+                type: 'button',
+                role: 'tab',
+                'aria-selected': view === key,
+                'aria-pressed': view === key,
+                title: fresh ? t('view.activityNew') : t(`view.${key}`),
+                onClick: () => setView(key),
+              }, h(Glyph), h('span', { className: 'shb-view-label' }, t(`view.${key}`)), fresh ? h('span', { className: 'shb-new-dot', 'aria-hidden': true }) : null)
+            })),
           h('div', { className: 'shb-heading' },
-            h('span', { className: 'shb-title' }, t('title')),
-            subject ? h('span', { className: 'shb-sep' }, '·') : null,
-            subject ? h('span', { className: 'shb-subject', 'data-tone': counts.waiting > 0 ? 'waiting' : counts.working > 0 ? 'live' : undefined }, subject) : null),
-          !firstLoad && nodeIds.length > 0 ? h('span', { className: 'shb-count' }, plural(t, 'head.count', nodeIds.length)) : null,
+            subject ? h('span', { className: 'shb-subject', title: subject, 'data-tone': counts.waiting > 0 ? 'waiting' : counts.working > 0 ? 'live' : undefined }, subject) : null),
+          !firstLoad && view === 'map' && nodeIds.length > 0 ? h('span', { className: 'shb-count' }, plural(t, 'head.count', nodeIds.length)) : null,
           h('button', {
             type: 'button',
             className: 'shb-icon-button',
@@ -1664,10 +2103,12 @@ window.__ModuleLoader__.load({
         // The diagram is the whole panel — its canvas fills the body, and the
         // body itself never scrolls (see `.shb-body[data-view="diagram"]`), so
         // the panel has exactly one scroller and no second scrollbar.
-        const diagramMode = !firstLoad && nodeIds.length > 0
+        const diagramMode = !firstLoad && (view === 'activity' || nodeIds.length > 0)
         let body
         if (firstLoad) {
           body = board.error === null ? h('div', { className: 'shb-empty', role: 'status' }, t('loading')) : null
+        } else if (view === 'activity') {
+          body = h(ActivityView, { model, items: activity, t, now, currentId, onPick: select })
         } else if (!diagramMode) {
           body = h('div', { className: 'shb-empty' },
             h('p', null, t('empty.working')),
@@ -1713,10 +2154,8 @@ window.__ModuleLoader__.load({
 .shb-mono{font-family:var(--ds-font-family-code,ui-monospace,monospace);font-size:11px;overflow-wrap:anywhere}
 
 /* header: the Tasks page row */
-.shb-header{flex:none;display:flex;align-items:center;gap:6px;height:36px;padding:0 6px 0 12px;border-bottom:1px solid var(--shb-l1)}
+.shb-header{flex:none;display:flex;align-items:center;gap:8px;height:38px;padding:0 6px 0 10px;border-bottom:1px solid var(--shb-l1)}
 .shb-heading{flex:1;min-width:0;display:flex;align-items:baseline;gap:5px;overflow:hidden}
-.shb-title{flex:none;font:var(--dsw-font-xxs-strong-12,600 12px/18px system-ui);white-space:nowrap}
-.shb-sep{flex:none;color:var(--dsw-alias-label-tertiary,inherit)}
 .shb-subject{flex:1;min-width:0;color:var(--dsw-alias-label-tertiary,inherit);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .shb-subject[data-tone="live"]{color:var(--shb-live)}
 .shb-subject[data-tone="waiting"]{color:var(--dsw-alias-state-warn-label,var(--shb-warn))}
@@ -1885,6 +2324,56 @@ window.__ModuleLoader__.load({
 .shb-legend-line[data-state="live"]{stroke:var(--shb-live);stroke-dasharray:4 3}
 .shb-legend-line[data-state="waiting"]{stroke:var(--shb-warn);stroke-width:2;stroke-dasharray:4 3}
 
+/* the view switch in the header: Map / Activity. The words go first when the
+   panel is narrow; the glyphs say the same. */
+.shb-segment.shb-views{margin-left:0}
+.shb-views button{position:relative;display:inline-flex;align-items:center;gap:4px;height:22px;padding:0 7px}
+.shb-views button[aria-pressed="true"]{font-weight:500}
+.shb-new-dot{position:absolute;top:2px;right:2px;width:6px;height:6px;border-radius:50%;background:var(--shb-live);box-shadow:0 0 0 1.5px var(--dsw-alias-bg-base,#fff)}
+@container shb (max-width: 420px){.shb-count{display:none}}
+@container shb (max-width: 300px){.shb-view-label{display:none}}
+
+/* the Activity view: one timeline, newest first, a sticky heading per day.
+   Each row is a glyph in its tone, one sentence with both sessions named, the
+   time on the right, then where the step stands and what it said. */
+.shb-act{flex:1;min-width:0;min-height:0;display:flex;flex-direction:column}
+.shb-act-scroll{flex:1;min-height:0;overflow-x:hidden;overflow-y:auto;overscroll-behavior:contain;padding:0 0 20px;scrollbar-width:thin}
+.shb-act-day-head{position:sticky;top:0;z-index:1;margin:0;padding:10px 14px 6px;background:var(--dsw-alias-bg-base,#fff);font:var(--dsw-font-xxxs-strong-11,600 11px/16px system-ui);color:var(--dsw-alias-label-secondary,inherit)}
+.shb-act-list{list-style:none;margin:0;padding:2px 14px 4px}
+.shb-act-item{position:relative;display:flex;gap:10px;padding:0 0 14px}
+/* The thread between one glyph and the next. */
+.shb-act-item:not(:last-child)::before{content:'';position:absolute;left:11.5px;top:26px;bottom:2px;width:1px;background:var(--shb-l1)}
+.shb-act-item[data-fresh="true"]{animation:shb-act-in .38s cubic-bezier(.2,.9,.25,1.04) backwards}
+.shb-act-icon{flex:none;display:flex;align-items:center;justify-content:center;width:24px;height:24px;border-radius:50%;border:1px solid var(--shb-l2);background:var(--dsw-alias-bg-base,transparent);color:var(--dsw-alias-label-tertiary,inherit)}
+.shb-act-item[data-tone="live"] .shb-act-icon{color:var(--shb-live);border-color:color-mix(in srgb,var(--shb-live) 35%,transparent);background:color-mix(in srgb,var(--shb-live) 8%,var(--dsw-alias-bg-base,#fff))}
+.shb-act-item[data-tone="done"] .shb-act-icon{color:var(--shb-done);border-color:color-mix(in srgb,var(--shb-done) 35%,transparent);background:color-mix(in srgb,var(--shb-done) 8%,var(--dsw-alias-bg-base,#fff))}
+.shb-act-item[data-tone="warn"] .shb-act-icon{color:var(--dsw-alias-state-warn-label,var(--shb-warn));border-color:color-mix(in srgb,var(--shb-warn) 45%,transparent);background:color-mix(in srgb,var(--shb-warn) 10%,var(--dsw-alias-bg-base,#fff))}
+.shb-act-item[data-tone="error"] .shb-act-icon{color:var(--dsw-alias-state-error-primary,#d33);border-color:color-mix(in srgb,var(--dsw-alias-state-error-primary,#d33) 35%,transparent);background:color-mix(in srgb,var(--dsw-alias-state-error-primary,#d33) 7%,var(--dsw-alias-bg-base,#fff))}
+.shb-act-item[data-tone="neutral"] .shb-act-icon{color:var(--dsw-alias-label-secondary,inherit)}
+.shb-act-main{flex:1;min-width:0;padding-top:2px}
+.shb-act-head{display:flex;align-items:flex-start;gap:8px}
+.shb-act-text{flex:1;min-width:0;line-height:19px;color:var(--dsw-alias-label-secondary,inherit);overflow-wrap:anywhere}
+/* .shb-root button would reset the weight and colour, so these rules carry the root. */
+.shb-root .shb-act-name{display:inline;padding:0;border:0;background:transparent;font:var(--dsw-font-xxs-strong-12,600 12px/18px system-ui);color:var(--dsw-alias-label-primary,inherit);text-align:left;cursor:pointer;overflow-wrap:anywhere}
+.shb-root .shb-act-name:hover{text-decoration:underline;text-underline-offset:2px}
+.shb-root .shb-act-name[data-current="true"]{color:var(--shb-live)}
+.shb-root .shb-act-name[data-gone="true"]{cursor:default;color:var(--dsw-alias-label-tertiary,inherit);text-decoration:line-through;text-decoration-color:color-mix(in srgb,currentColor 45%,transparent)}
+.shb-act-time{flex:none;padding-top:1px;font-family:var(--ds-font-family-code,monospace);font-size:10px;line-height:18px;font-variant-numeric:tabular-nums;color:var(--dsw-alias-label-tertiary,inherit);white-space:nowrap}
+.shb-act-chips{display:flex;flex-wrap:wrap;gap:4px;margin-top:4px}
+.shb-act-chip{display:inline-flex;align-items:center;gap:4px;max-width:100%;height:18px;padding:0 6px;border:1px solid var(--shb-l2);border-radius:4px;font:var(--dsw-font-xxxs-11,400 11px/16px system-ui);color:var(--dsw-alias-label-secondary,inherit);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.shb-act-chip.shb-mono{font-size:10.5px}
+.shb-act-chip[data-state="running"],.shb-act-chip[data-state="queued"]{color:var(--shb-live);border-color:color-mix(in srgb,var(--shb-live) 40%,transparent);background:color-mix(in srgb,var(--shb-live) 9%,transparent)}
+.shb-act-chip[data-state="queued"]{border-style:dashed;background:transparent}
+.shb-act-chip[data-state="completed"],.shb-act-chip[data-state="answered"]{color:var(--shb-done);border-color:color-mix(in srgb,var(--shb-done) 35%,transparent)}
+.shb-act-chip[data-state="failed"],.shb-act-chip[data-state="partial"]{color:var(--dsw-alias-state-error-primary,#d33);border-color:color-mix(in srgb,var(--dsw-alias-state-error-primary,#d33) 35%,transparent)}
+.shb-act-chip[data-state="waiting"]{color:var(--dsw-alias-state-warn-label,var(--shb-warn));border-color:color-mix(in srgb,var(--shb-warn) 50%,transparent);background:color-mix(in srgb,var(--shb-warn) 12%,transparent)}
+.shb-act-chip[data-state="cancelled"],.shb-act-chip[data-state="oneWay"]{color:var(--dsw-alias-label-tertiary,inherit)}
+.shb-act-item .shb-quote{margin-top:5px;-webkit-line-clamp:2}
+.shb-act-re{margin-top:3px;display:-webkit-box;-webkit-line-clamp:1;-webkit-box-orient:vertical;overflow:hidden;overflow-wrap:anywhere}
+.shb-act-more{display:block;margin:4px auto 0}
+.shb-act-count{flex:1;min-width:0;color:var(--dsw-alias-label-tertiary,inherit);font:var(--dsw-font-xxxs-11,400 11px/16px system-ui);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.shb-segment button:disabled{opacity:.45;cursor:default}
+
 /* empty and loading */
 .shb-empty{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;padding:28px 18px;text-align:center;color:var(--dsw-alias-label-tertiary,inherit)}
 .shb-empty p{margin:0}
@@ -1958,10 +2447,12 @@ window.__ModuleLoader__.load({
 @keyframes shb-card-in{from{opacity:0;transform:translateY(6px) scale(.965)}to{opacity:1;transform:none}}
 @keyframes shb-bar-sweep{0%{transform:translateX(-100%)}66.6667%,100%{transform:translateX(100%)}}
 @keyframes shb-pop-in{from{opacity:0;transform:translateY(4px) scale(.985)}to{opacity:1;transform:none}}
+/* A row that a poll brings slides in from the top, so new activity reads as arriving. */
+@keyframes shb-act-in{from{opacity:0;transform:translateY(-6px)}to{opacity:1;transform:none}}
 /* Motion is decoration everywhere in this page: every state it draws is also
    written in words and colour. */
 @media (prefers-reduced-motion: reduce){
-  .shb-dot svg,.shb-dg-edge,.shb-dg-card,.shb-dg-bar::after,.shb-pulse,.shb-icon-button svg,.shb-pop{animation:none!important}
+  .shb-dot svg,.shb-dg-edge,.shb-dg-card,.shb-dg-bar::after,.shb-pulse,.shb-icon-button svg,.shb-pop,.shb-act-item{animation:none!important}
   .shb-dg-comet{display:none}
   .shb-dg-slot,.shb-dg-chip{transition:none!important}
 }

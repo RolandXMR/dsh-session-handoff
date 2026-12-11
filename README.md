@@ -6,7 +6,7 @@ Hand work between [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-har
 
 The design intent: **treat session-to-session interaction like a subagent interaction, but both sides are main agents — there is no sub concept.** `session_send` gives the target a turn and reports that turn's final text the way a subagent's result does; the difference is that the target keeps its sidebar entry, its history, and its own place in the user's workspace.
 
-The plugin ships 6 agent tools and 1 agent skill: list, read, create, send, command, delete. For the user it adds a **Sessions** side card that shows which sessions are working and which handed work to which (see [The Sessions side card](#the-sessions-side-card)). The tools give the capability, the skill gives the procedure: only the skill's name and description sit in every prompt, so the detailed workflow costs nothing until an agent needs it.
+The plugin ships 6 agent tools and 1 agent skill: list, read, create, send, command, delete. For the user it adds a **Sessions** side card that shows which sessions are working, which handed work to which, and a running feed of what they did to each other (see [The Sessions side card](#the-sessions-side-card)). The tools give the capability, the skill gives the procedure: only the skill's name and description sit in every prompt, so the detailed workflow costs nothing until an agent needs it.
 
 ## When to use this instead of a subagent
 
@@ -124,9 +124,15 @@ The trash keeps the newest 20 deletions and prunes older roots on the next delet
 
 ## The Sessions side card
 
-For the user, the plugin adds a **Sessions** tab to the side card. It sits beside Files, Tasks, and Side chat when [dsh-better-sidebar](https://github.com/omdsh-dev/DSH-better-sidebar) is installed, and in DSH's own right sidebar otherwise. Open it from the side card's **+** menu. It shows two things at a glance: which sessions are working right now, and which session handed work to which.
+For the user, the plugin adds a **Sessions** tab to the side card. It sits beside Files, Tasks, and Side chat when [dsh-better-sidebar](https://github.com/omdsh-dev/DSH-better-sidebar) is installed, and in DSH's own right sidebar otherwise. Open it from the side card's **+** menu. It has two views, switched at the left of its header: **Map** shows at a glance which sessions are working right now and which session handed work to which; **Activity** is the feed of what sessions did to each other, newest first.
 
-- **Header.** It shows how many sessions are working, how many questions are waiting for an answer, how many cards are drawn, and Refresh.
+- **Header.** The Map / Activity switch, how many sessions are working and how many questions are waiting for an answer, how many cards are drawn (Map only, and hidden when the card is narrow), and Refresh. A dot on *Activity* means something happened since the feed was last open.
+- **The Activity view.** One line per thing that happened between sessions, phrased as a sentence: *Design Plugin created Handoff demo*, *Design Plugin sent a message to RL/SFT Data*, *RL/SFT Data asked Design Plugin a question*, *Design Plugin approved the tool*, *Handoff demo replied to Design Plugin*, and also *switched the model of*, *set the permission of*, *compacted*, *archived*, *unarchived*, and *deleted*.
+  - Each row has an icon for its kind, the time, its state where it has one — a message is *queued*, *working*, *replied*, *failed*, *cancelled*, or *one-way*; a request is *waiting for an answer* or *answered* — and small chips for a steer, the permission a message was sent with, the workspace a session was created in, the tool an approval was for, or the model or preset a command set. Below it, the message, reply, question, or answer as one quiet line, and for a reply the message it answers.
+  - Rows are grouped by day under sticky headings; 80 are drawn, with *Show N earlier* for the rest. A row that a refresh brings in fades in.
+  - Session names are links: a click opens the same session window as a card on the Map. A session that no longer exists keeps its last known name but is not a link; this conversation is in the accent.
+  - The strip at the bottom counts the rows and scopes them: *All sessions*, or *This conversation* — only what involved the session the card sits beside.
+
 - **One panel, no filters.** The card answers one question — who is working, and what they handed to whom — so it draws exactly that and nothing else.
   - A session at work is a card in the accent: running, waiting for an answer, owing one, with a message queued, or with work it handed out still running.
   - A session that is only the other end of one of those handoffs still gets a card, drawn grey with an *Idle* pill. It explains the arrow and shows where the work came from or went to, but it is not running, so the accent stays for the sessions that are.
@@ -165,6 +171,7 @@ Where the data comes from:
   - The first time the card opens, it reads recent sessions (updated in the last 30 days) once through `sessionQuery.filterEvents`, in the background with progress shown.
   - After that it follows new handoffs live.
   - `~/.dsh/session-handoff/history.json` remembers what was read, so a restart only rereads sessions that changed while DSH was not running. It keeps up to 1,500 handoffs from the last 60 days.
+- **Activity** is recorded where it happens, not read back from transcripts: an inline reply, a create, or a command leaves no message in any log. `~/.dsh/session-handoff/activity.json` keeps the newest 1,000 entries from the last 60 days, each with one line of the text (at most 220 characters). The handoffs the transcripts hold from before the log existed fill the feed further back, so it is not empty on the first day. A message cancelled because the plugin unloads is not logged as a reply, and reading a model or permission (rather than setting it) is not logged at all.
 - **Polling.** The card asks the Host route `POST /api/session-handoff/board` (behind DSH's own `/api` access check) every 4 seconds, and only while the card is visible.
 
 ## Install
@@ -191,7 +198,7 @@ Requires DSH 0.2.2-rc.5 and later 0.2.x (`engines.dsh` in `package.json`).
 | Compact | the command runtime's `/compact` in the target's scope, else `compaction.compactNow` |
 | Archive / unarchive | `workspaceRegistry.archiveSession(id, { stopActivity })` / `unarchiveSession` |
 | Delete | archive (gates further steps), `sessions.flush`, workspace `detachSession`, then move the log directories found through `sessionPersistence.locate` (the session and every subagent session below it) plus `rewind-snapshots/<id>` and `storages/session_projcache/sessions/<id>.json` to `~/.dsh/session-handoff-trash/<time>-<id>/`; optional `workspaceRegistry.delete` of a now-empty workspace |
-| Sessions side card | `sessionController.list` and `workspaceRegistry` for the sessions, the tracked exchanges for what is in flight, `session/event` plus a one-time `sessionQuery.filterEvents` read for handoff history, and one JSON route on the Host web server (`connection.fetch.register`) |
+| Sessions side card | `sessionController.list` and `workspaceRegistry` for the sessions, the tracked exchanges for what is in flight, `session/event` plus a one-time `sessionQuery.filterEvents` read for handoff history, the plugin's own activity log for the feed, and one JSON route on the Host web server (`connection.fetch.register`) |
 
 The exchange that follows one message ends at the `turn/end` of the turn that claimed it:
 

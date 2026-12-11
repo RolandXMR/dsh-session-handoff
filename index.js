@@ -22,6 +22,7 @@ import { runCommand } from './lib/command.js'
 import { removeSession } from './lib/remove.js'
 import { Exchanges } from './lib/exchange.js'
 import { HandoffHistory, boardSnapshot } from './lib/board.js'
+import { ActivityLog } from './lib/activity.js'
 import { registerRoutes } from './lib/routes.js'
 
 export const name = 'dsh-session-handoff'
@@ -146,7 +147,7 @@ function createTools(ctx, config, ledger, exchanges) {
         reasoning_effort: { type: 'string', description: 'Model set: reasoning effort id.' },
         list_models: { type: 'boolean', description: 'Model show: also list available models by provider. Default false.' },
       },
-      run: (args, exec) => runCommand(ctx, callerOf(exec), args, config, exec.signal),
+      run: (args, exec) => runCommand(ctx, callerOf(exec), args, config, exec.signal, exchanges.activity),
     }),
     tool({
       name: 'session_delete',
@@ -169,7 +170,8 @@ function createTools(ctx, config, ledger, exchanges) {
 export function apply(ctx, rawConfig) {
   const config = readConfig(rawConfig)
   const ledger = new SendLedger()
-  const exchanges = new Exchanges(ctx, config)
+  const activity = new ActivityLog(ctx)
+  const exchanges = new Exchanges(ctx, config, undefined, activity)
   exchanges.install()
   const history = new HandoffHistory(ctx)
   history.install()

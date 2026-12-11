@@ -1094,6 +1094,67 @@ assert.ok(homedir())
   assert.match(result.error, /unloaded/)
 }
 
+// The activity log: every step this suite took through the tools is on record,
+// written where it happened, and the unload above is not mistaken for news.
+{
+  const file = join(home, 'session-handoff', 'activity.json')
+  const stored = JSON.parse(readFileSync(file, 'utf8'))
+  assert.equal(stored.version, 1)
+  const entries = stored.entries
+  const kinds = new Set(entries.map(entry => entry.kind))
+  for (const kind of ['create', 'send', 'reply', 'request', 'answer', 'command', 'archive', 'unarchive', 'delete']) assert.ok(kinds.has(kind), `no ${kind} entry`)
+  for (let index = 1; index < entries.length; index++) assert.ok(entries[index].at >= entries[index - 1].at, 'entries are in order')
+  // A reply follows the send it answers, and names the same message.
+  for (const reply of entries.filter(entry => entry.kind === 'reply')) {
+    const send = entries.find(entry => entry.kind === 'send' && entry.messageId === reply.messageId)
+    assert.ok(send !== undefined && send.from === reply.to && send.to === reply.from, `reply ${reply.messageId} has its send`)
+    assert.ok(entries.indexOf(send) < entries.indexOf(reply))
+  }
+  // A created session is created before its first message reaches it.
+  const created = entries.find(entry => entry.kind === 'create' && entry.to === 'session-new')
+  const first = entries.find(entry => entry.kind === 'send' && entry.to === 'session-new')
+  assert.ok(created !== undefined && first !== undefined && entries.indexOf(created) < entries.indexOf(first))
+  assert.equal(typeof created.workspace, 'string')
+  // A request and its answer share the request id; the answer goes the other way.
+  const answer = entries.find(entry => entry.kind === 'answer' && entry.outcome === 'allowed-once')
+  const request = entries.find(entry => entry.kind === 'request' && entry.requestId === answer?.requestId)
+  assert.ok(request !== undefined && request.from === answer.to && request.to === answer.from)
+  assert.equal(request.ask, 'approval')
+  assert.ok(entries.some(entry => entry.kind === 'command' && entry.command === 'permission' && entry.value === 'danger-full-access'))
+  assert.ok(entries.some(entry => entry.kind === 'command' && entry.command === 'compact'))
+  assert.ok(!entries.some(entry => entry.kind === 'command' && entry.command === 'model' && entry.value === undefined), 'a model show is not an activity')
+  // The unload ended the send to session-unload; that is not a reply.
+  const unloaded = entries.find(entry => entry.kind === 'send' && entry.to === 'session-unload')
+  assert.ok(unloaded !== undefined && !entries.some(entry => entry.kind === 'reply' && entry.messageId === unloaded.messageId))
+  // Text is one preview line, never a whole message.
+  for (const entry of entries) if (typeof entry.text === 'string') assert.ok(!entry.text.includes('\n') && entry.text.length <= 220)
+
+  // The log itself: unknown kinds are ignored, the boundary survives a reload,
+  // and the board reads it newest first.
+  const { ActivityLog } = await import('../lib/activity.js')
+  const logFile = join(home, 'session-handoff', 'activity-test.json')
+  const ownDisposers = []
+  const logCtx = { effect: fn => { ownDisposers.push(fn()) } }
+  const log = new ActivityLog(logCtx, logFile)
+  log.record({ kind: 'bogus', from: 'a', to: 'b' })
+  log.record({ kind: 'send', from: 'a', to: 'b', text: `${'x'.repeat(300)}\nmore`, toTitle: null })
+  log.record({ kind: 'reply', from: 'b', to: 'a', status: 'completed' })
+  const snap = log.snapshot()
+  assert.deepEqual(snap.entries.map(entry => entry.kind), ['reply', 'send'])
+  assert.ok(snap.entries[1].text.endsWith('…') && !('toTitle' in snap.entries[1]))
+  for (const dispose of ownDisposers) dispose()
+  const again = new ActivityLog({ effect: () => {} }, logFile)
+  assert.equal(again.snapshot().since, snap.since, 'the boundary does not move on reload')
+  assert.equal(again.snapshot().entries.length, 2)
+  // A session listed without its title yet keeps the one its create carried.
+  again.record({ kind: 'create', from: 'a', to: 'c', toTitle: 'Fresh' })
+  again.record({ kind: 'send', from: 'a', to: 'c' })
+  again.record({ kind: 'reply', from: 'c', to: 'a' })
+  const [reply, send] = again.snapshot().entries
+  assert.equal(send.toTitle, 'Fresh')
+  assert.equal(reply.fromTitle, 'Fresh')
+}
+
 // The card's words: both dictionaries carry the same keys, and every key the
 // card asks for by name exists. A key that is defined once renders as the raw
 // key in the other language, which is easy to miss and impossible to notice in
