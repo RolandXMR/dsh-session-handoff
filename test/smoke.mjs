@@ -167,8 +167,11 @@ await assert.rejects(call('session_send', { session_id: 'session-b', decision: '
 
 // Call and return: the sender waits and gets the final response of the turn its message started.
 {
-  const pending = call('session_send', { session_id: 'session-b', text: 'please do X', wait_seconds: 5, include_steps: true }, A, 'call-1')
+  const args = { session_id: 'session-b', text: 'please do X', wait_seconds: 5, include_steps: true }
+  const pending = call('session_send', args, A, 'call-1')
+  const retry = call('session_send', args, A, 'call-1')
   await tick()
+  assert.equal(delivered.filter(item => item.to === 'session-b').length, 1, 'an in-flight retry sends only one message')
   const message = lastTo('session-b').m
   assert.equal(message.source.kind, 'agent-message')
   assert.match(message.content[0].text, /^\[Message from session "Alpha" \(session-a\) via dsh-session-handoff · hop 1 · sent \d{4}-\d\d-\d\d \d\d:\d\d:\d\dZ\]/)
@@ -183,7 +186,8 @@ await assert.rejects(call('session_send', { session_id: 'session-b', decision: '
   emit('session/event', { id: 'session-b' }, { type: 'tool/call', data: { turn: 1, step: 1, name: 'bash', arguments: '{"command":"ls"}' } })
   emit('session/event', { id: 'session-b' }, { type: 'assistant/message', data: { turn: 1, step: 2, message: { content: [{ type: 'reasoning', text: 'hmm' }, { type: 'text', text: 'done!' }] } } })
   emit('session/event', { id: 'session-b' }, { type: 'turn/end', data: { turn: 1, reason: { kind: 'completed' } } })
-  const sent = await pending
+  const [sent, replayed] = await Promise.all([pending, retry])
+  assert.deepEqual(replayed, { ...sent, replayed: true })
   assert.equal(sent.status, 'completed', JSON.stringify(sent))
   assert.equal(sent.response, 'done!')
   assert.deepEqual(sent.steps.map(step => step.kind), ['text', 'tool'])

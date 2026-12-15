@@ -46,99 +46,113 @@ window.__ModuleLoader__.load({
 
     // ==== side-card kit: begin ====================================================
     //
-    // The look the Memory card (dsh-session-memory) and the Sessions card
-    // (dsh-session-handoff) share: one type scale, one set of colours, and the
-    // parts both cards are built from — the header with its view tabs, icon
-    // buttons, segments, count tiles, the day-grouped timeline, chips, quotes,
-    // the foot strip, buttons, and the empty and loading states.
+    // Shared by Artifacts (dsh-session-status), Sessions (dsh-session-handoff),
+    // and Memory (dsh-session-memory): one type scale, softly tinted blocks, controls,
+    // activity timeline, and accessible selected/focus/reduced-motion states.
     //
-    // This block is the same text in both plugins, byte for byte. Change it in
-    // both, or the two cards drift apart again. It is copied rather than
-    // imported because each plugin ships one browser file with no build step
-    // and must work without the other installed.
+    // Keep this entire marked block byte-identical in all three plugins. It is
+    // copied, not imported, so each ships one browser file without a build step
+    // and works independently. kit- names take the local prefix P at runtime.
     //
-    // Class names and custom properties are written `kit-…` here and take the
-    // card's own prefix (P) when the stylesheet is built, so the two cards
-    // never touch each other's rules. A part is coloured by `data-tone`:
-    // accent, done, ok, warn, danger, or neutral.
-    //
-    // Type: body 14 for text that is read (a note), small 13 for the card's
-    // own words, meta 12 for times and counts, micro 11 for fine print.
+    // Identity uses --kit-brand; data-tone is reserved for semantic states:
+    // accent, done, ok, warn, danger, neutral. Fine print remains compact only
+    // where geometry requires it; normal metadata is 12px and body copy 13–14px.
 
     const KIT_CSS = `
-:where(.kit-root,.kit-float){--kit-family:var(--dsw-font-family,system-ui,sans-serif);--kit-mono:var(--ds-font-family-code,ui-monospace,monospace);--kit-font-body:400 14px/20px var(--kit-family);--kit-font-strong:600 14px/20px var(--kit-family);--kit-font-small:400 13px/20px var(--kit-family);--kit-font-meta:400 12px/18px var(--kit-family);--kit-font-micro:400 11px/14px var(--kit-family);--kit-font-eyebrow:600 12px/16px var(--kit-family);--kit-ink:var(--dsw-alias-label-primary,currentColor);--kit-ink-2:var(--dsw-alias-label-secondary,color-mix(in srgb,currentColor 70%,transparent));--kit-ink-3:var(--dsw-alias-label-tertiary,color-mix(in srgb,currentColor 48%,transparent));--kit-accent:var(--dsw-alias-state-business-primary,var(--dsw-alias-brand-primary,#3b82f6));--kit-done:var(--dsw-alias-state-done-primary,var(--dsw-alias-button-info-fill,#6b5cff));--kit-ok:var(--dsw-alias-state-success-primary,#1f9d55);--kit-warn:var(--dsw-alias-state-warn-primary,#d99a06);--kit-warn-ink:var(--dsw-alias-state-warn-label,var(--kit-warn));--kit-danger:var(--dsw-alias-state-error-primary,#d33);--kit-l1:var(--dsw-alias-border-l1,rgba(127,127,127,.12));--kit-l2:var(--dsw-alias-border-l2,rgba(127,127,127,.2));--kit-base:var(--dsw-alias-bg-base,#fff);--kit-layer:var(--dsw-alias-bg-layer-1,#fff);--kit-hover:var(--dsw-alias-interactive-bg-hover,rgba(127,127,127,.1));--kit-gutter:16px;color:var(--kit-ink);font:var(--kit-font-small);-webkit-font-smoothing:antialiased}
+:where(.kit-root,.kit-float){
+  --kit-family:var(--dsw-font-family,system-ui,sans-serif);
+  --kit-mono:var(--ds-font-family-code,ui-monospace,monospace);
+  --kit-font-body:400 14px/22px var(--kit-family);
+  --kit-font-strong:600 14px/20px var(--kit-family);
+  --kit-font-small:400 13px/20px var(--kit-family);
+  --kit-font-meta:400 12px/18px var(--kit-family);
+  --kit-font-micro:400 11px/14px var(--kit-family);
+  --kit-font-eyebrow:600 12px/18px var(--kit-family);
+  --kit-ink:var(--dsw-alias-label-primary,#20242c);
+  --kit-ink-2:var(--dsw-alias-label-secondary,#525b68);
+  --kit-ink-3:color-mix(in srgb,var(--dsw-alias-label-tertiary,#737b87) 70%,var(--kit-ink-2));
+  --kit-accent:var(--dsw-alias-state-business-primary,var(--dsw-alias-brand-primary,#3b82f6));
+  --kit-done:var(--dsw-alias-state-done-primary,var(--dsw-alias-button-info-fill,#6b5cff));
+  --kit-ok:var(--dsw-alias-state-success-primary,#1f9d55);
+  --kit-warn:var(--dsw-alias-state-warn-primary,#d99a06);
+  --kit-warn-ink:var(--dsw-alias-state-warn-label,color-mix(in srgb,var(--kit-warn) 65%,var(--kit-ink)));
+  --kit-danger:var(--dsw-alias-state-error-primary,#d33);
+  --kit-l1:var(--dsw-alias-border-l1,rgba(127,127,127,.12));
+  --kit-l2:var(--dsw-alias-border-l2,rgba(127,127,127,.2));
+  --kit-base:var(--dsw-alias-bg-base,#fff);
+  --kit-layer:var(--dsw-alias-bg-layer-1,#fff);
+  --kit-hover:var(--dsw-alias-interactive-bg-hover,rgba(127,127,127,.1));
+  --kit-surface:color-mix(in srgb,var(--kit-ink) 3%,var(--kit-base));
+  --kit-radius:10px;--kit-control-radius:8px;--kit-gutter:16px;
+  color:var(--kit-ink);font:var(--kit-font-small);-webkit-font-smoothing:antialiased
+}
 :where(.kit-root,.kit-float) :where(*,*::before,*::after){box-sizing:border-box}
-/* One element of specificity: enough to beat a page-wide rule for buttons, and
-   still under every class below. */
+/* Keep resets below the specificity of the individual components. */
 :where(.kit-root,.kit-float) :is(button,input,textarea){font:inherit;color:inherit}
-:where(.kit-root,.kit-float) :focus-visible{outline:2px solid var(--dsw-alias-interactive-bg-hover-accent,var(--kit-accent));outline-offset:-1px}
-:where(.kit-root,.kit-float) [data-tone="accent"]{--kit-tone:var(--kit-accent);--kit-tone-ink:var(--kit-accent)}
-:where(.kit-root,.kit-float) [data-tone="done"]{--kit-tone:var(--kit-done);--kit-tone-ink:var(--kit-done)}
-:where(.kit-root,.kit-float) [data-tone="ok"]{--kit-tone:var(--kit-ok);--kit-tone-ink:var(--kit-ok)}
+:where(.kit-root,.kit-float) :focus-visible{outline:2px solid var(--kit-accent);outline-offset:-2px}
+:where(.kit-root,.kit-float) [data-tone="accent"]{--kit-tone:var(--kit-accent);--kit-tone-ink:color-mix(in srgb,var(--kit-accent) 82%,var(--kit-ink))}
+:where(.kit-root,.kit-float) [data-tone="done"]{--kit-tone:var(--kit-done);--kit-tone-ink:color-mix(in srgb,var(--kit-done) 82%,var(--kit-ink))}
+:where(.kit-root,.kit-float) [data-tone="ok"]{--kit-tone:var(--kit-ok);--kit-tone-ink:color-mix(in srgb,var(--kit-ok) 82%,var(--kit-ink))}
 :where(.kit-root,.kit-float) [data-tone="warn"]{--kit-tone:var(--kit-warn);--kit-tone-ink:var(--kit-warn-ink)}
-:where(.kit-root,.kit-float) [data-tone="danger"]{--kit-tone:var(--kit-danger);--kit-tone-ink:var(--kit-danger)}
+:where(.kit-root,.kit-float) [data-tone="danger"]{--kit-tone:var(--kit-danger);--kit-tone-ink:color-mix(in srgb,var(--kit-danger) 82%,var(--kit-ink))}
 :where(.kit-root,.kit-float) [data-tone="neutral"]{--kit-tone:var(--kit-ink-3);--kit-tone-ink:var(--kit-ink-2)}
 .kit-root{flex:1;min-width:0;min-height:0;height:100%;display:flex;flex-direction:column;overflow:hidden;container-type:inline-size;container-name:kit-box}
 .kit-icon{flex:none;display:block}
-.kit-mono{font-family:var(--kit-mono);font-size:11.5px;overflow-wrap:anywhere}
+.kit-mono{font-family:var(--kit-mono);font-size:12px;overflow-wrap:anywhere}
 .kit-faint{margin:0;color:var(--kit-ink-3);font:var(--kit-font-meta)}
 .kit-eyebrow{font:var(--kit-font-eyebrow);color:var(--kit-ink-2)}
 .kit-pulse{flex:none;width:5px;height:5px;border-radius:50%;background:currentColor;animation:kit-pulse 1.4s ease-in-out infinite}
 
-/* the header: the view tabs, one line of status, the card's actions */
-.kit-header{flex:none;display:flex;align-items:center;gap:6px;height:40px;padding:0 8px 0 var(--kit-gutter);border-bottom:1px solid var(--kit-l1)}
-.kit-views{flex:none;align-self:stretch;display:flex;gap:16px;margin-right:8px}
-.kit-views button{position:relative;display:inline-flex;align-items:center;gap:5px;padding:0;border:0;background:transparent;color:var(--kit-ink-3);font:var(--kit-font-small);font-weight:500;white-space:nowrap;cursor:pointer}
+/* A calm, consistent toolbar; identity colour is separate from status colour. */
+.kit-header{flex:none;display:flex;align-items:center;gap:8px;height:48px;padding:0 10px 0 var(--kit-gutter);border-bottom:1px solid var(--kit-l1);background:var(--kit-surface)}
+.kit-views{flex:none;align-self:stretch;display:flex;gap:16px;margin-right:4px}
+.kit-views button{position:relative;display:inline-flex;align-items:center;gap:5px;padding:0;border:0;background:transparent;color:var(--kit-ink-2);font:var(--kit-font-small);font-weight:500;white-space:nowrap;cursor:pointer}
 .kit-views button:hover{color:var(--kit-ink)}
-.kit-views button[aria-selected="true"]{color:var(--kit-ink)}
-.kit-views button[aria-selected="true"]::after{content:'';position:absolute;left:0;right:0;bottom:-1px;height:2px;border-radius:2px 2px 0 0;background:var(--kit-ink)}
-.kit-badge{min-width:18px;height:16px;padding:0 5px;border-radius:8px;background:var(--kit-hover);color:var(--kit-ink-2);font:var(--kit-font-micro);line-height:16px;text-align:center;font-variant-numeric:tabular-nums}
-.kit-new-dot{position:absolute;top:9px;right:-8px;width:6px;height:6px;border-radius:50%;background:var(--kit-accent)}
+.kit-views button[aria-selected="true"]{color:var(--kit-ink);font-weight:600}
+.kit-views button[aria-selected="true"]::after{content:'';position:absolute;left:0;right:0;bottom:0;height:2px;border-radius:2px;background:var(--kit-brand,var(--kit-accent))}
+.kit-badge{min-width:18px;height:18px;padding:0 5px;border-radius:5px;background:var(--kit-hover);color:var(--kit-ink-2);font:var(--kit-font-micro);line-height:18px;text-align:center;font-variant-numeric:tabular-nums}
+.kit-new-dot{position:absolute;top:10px;right:-7px;width:5px;height:5px;border-radius:50%;background:var(--kit-accent)}
 .kit-summary{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;text-align:right;font:var(--kit-font-meta);color:var(--kit-ink-3)}
 .kit-summary[data-tone],.kit-summary [data-tone]{color:var(--kit-tone-ink)}
-.kit-icon-button{flex:none;display:inline-flex;align-items:center;justify-content:center;width:28px;height:28px;padding:0;border:0;border-radius:6px;background:transparent;color:var(--kit-ink-2);cursor:pointer}
+.kit-icon-button{flex:none;display:inline-flex;align-items:center;justify-content:center;width:30px;height:30px;padding:0;border:0;border-radius:var(--kit-control-radius);background:transparent;color:var(--kit-ink-2);cursor:pointer}
 .kit-icon-button:hover:not(:disabled){background:var(--kit-hover);color:var(--kit-ink)}
 .kit-icon-button:disabled{opacity:.4;cursor:default}
-.kit-icon-button[data-size="small"]{width:22px;height:22px;border-radius:5px}
+.kit-icon-button[data-size="small"]{width:24px;height:24px;border-radius:6px}
 .kit-icon-button[data-spin="true"] svg{animation:kit-spin .8s linear infinite}
 .kit-icon-button[data-done="true"]{color:var(--kit-ok)}
 .kit-icon-button[aria-expanded="true"]{background:var(--kit-hover);color:var(--kit-ink)}
 
-/* an either-or control; the words stay on one line */
-.kit-segment{flex:none;display:inline-flex;gap:1px;padding:1px;border:1px solid var(--kit-l2);border-radius:7px}
-.kit-segment button{display:inline-flex;align-items:center;gap:4px;height:22px;padding:0 8px;border:0;border-radius:5px;background:transparent;color:var(--kit-ink-3);font:var(--kit-font-meta);white-space:nowrap;cursor:pointer}
+/* Compact controls share one surface and retain explicit selected states. */
+.kit-segment{flex:none;display:inline-flex;gap:2px;padding:2px;border:1px solid var(--kit-l1);border-radius:var(--kit-control-radius);background:var(--kit-surface)}
+.kit-segment button{display:inline-flex;align-items:center;gap:4px;height:24px;padding:0 8px;border:0;border-radius:5px;background:transparent;color:var(--kit-ink-2);font:var(--kit-font-meta);white-space:nowrap;cursor:pointer}
 .kit-segment button:hover:not(:disabled){color:var(--kit-ink)}
-.kit-segment button[aria-pressed="true"]{background:var(--kit-hover);color:var(--kit-ink);font-weight:500}
+.kit-segment button[aria-pressed="true"]{background:var(--kit-layer);color:var(--kit-ink);font-weight:600;box-shadow:0 1px 3px color-mix(in srgb,var(--kit-ink) 10%,transparent)}
 .kit-segment button:disabled{opacity:.45;cursor:default}
+.kit-banner{flex:none;display:flex;align-items:center;justify-content:space-between;gap:8px;margin:12px var(--kit-gutter) 0;color:var(--kit-ink-3);font:var(--kit-font-meta)}
+.kit-banner[data-tone]{padding:10px 12px;border:1px solid color-mix(in srgb,var(--kit-tone) 20%,var(--kit-l1));border-radius:var(--kit-radius);background:color-mix(in srgb,var(--kit-tone) 6%,transparent);color:var(--kit-tone-ink);font:var(--kit-font-small)}
 
-/* a line of news under the header; a tone makes it a box */
-.kit-banner{flex:none;display:flex;align-items:center;justify-content:space-between;gap:8px;margin:10px var(--kit-gutter) 0;color:var(--kit-ink-3);font:var(--kit-font-meta)}
-.kit-banner[data-tone]{padding:8px 12px;border-radius:8px;background:color-mix(in srgb,var(--kit-tone) 8%,transparent);color:var(--kit-tone-ink);font:var(--kit-font-small)}
-
-/* the body scrolls, unless a view pins its own parts and scrolls one of them */
+/* The body scrolls; a view can instead pin its own toolbar and scroll a child. */
 .kit-body{flex:1;min-width:0;min-height:0;display:flex;flex-direction:column;overflow-x:hidden;overflow-y:auto;overscroll-behavior:contain;scrollbar-width:thin}
 .kit-body[data-pinned="true"]{overflow:hidden}
 .kit-scroll{flex:1;min-width:0;min-height:0;display:flex;flex-direction:column;overflow-x:hidden;overflow-y:auto;overscroll-behavior:contain;padding-bottom:20px;scrollbar-width:thin}
 .kit-scroll>*{flex:none}
 .kit-scroll>.kit-empty{flex:1}
-.kit-foot{flex:none;display:flex;align-items:center;gap:8px;min-height:40px;padding:6px var(--kit-gutter);border-top:1px solid var(--kit-l1);color:var(--kit-ink-3);font:var(--kit-font-meta)}
+.kit-foot{flex:none;display:flex;align-items:center;gap:8px;min-height:42px;padding:8px var(--kit-gutter);border-top:1px solid var(--kit-l1);background:var(--kit-surface);color:var(--kit-ink-3);font:var(--kit-font-meta)}
 .kit-foot-text{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 
-/* nothing to show, and not yet loaded */
-.kit-empty{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;padding:32px 24px;text-align:center;color:var(--kit-ink-3)}
+/* Empty and loading states use the same rhythm as real content. */
+.kit-empty{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:8px;padding:32px 24px;text-align:center;color:var(--kit-ink-3)}
 .kit-empty p{margin:0;max-width:300px}
-.kit-empty-title{color:var(--kit-ink-2);font-weight:500}
+.kit-empty-title{color:var(--kit-ink);font:var(--kit-font-strong)}
 .kit-empty-hint{font:var(--kit-font-meta)}
-.kit-blank{margin:0;padding:12px 14px;border:1px dashed var(--kit-l2);border-radius:8px;color:var(--kit-ink-3)}
-.kit-skeleton{display:flex;flex-direction:column;gap:8px;padding:14px var(--kit-gutter)}
-.kit-skeleton span{height:56px;border-radius:8px;background:linear-gradient(90deg,var(--kit-l1),var(--kit-l2),var(--kit-l1));background-size:200% 100%;animation:kit-shimmer 1.2s ease-in-out infinite}
-
-/* buttons */
-.kit-button{flex:none;display:inline-flex;align-items:center;justify-content:center;gap:5px;height:26px;padding:0 10px;border:1px solid var(--kit-l2);border-radius:6px;background:transparent;font-weight:500;white-space:nowrap;cursor:pointer}
+.kit-blank{margin:0;padding:12px 14px;border:1px dashed var(--kit-l2);border-radius:var(--kit-radius);background:var(--kit-surface);color:var(--kit-ink-3)}
+.kit-skeleton{display:flex;flex-direction:column;gap:10px;padding:16px var(--kit-gutter)}
+.kit-skeleton span{height:60px;border-radius:var(--kit-radius);background:linear-gradient(90deg,var(--kit-l1),var(--kit-l2),var(--kit-l1));background-size:200% 100%;animation:kit-shimmer 1.2s ease-in-out infinite}
+.kit-button{flex:none;display:inline-flex;align-items:center;justify-content:center;gap:6px;height:30px;padding:0 11px;border:1px solid var(--kit-l2);border-radius:var(--kit-control-radius);background:transparent;font-weight:500;white-space:nowrap;cursor:pointer}
 .kit-button:hover:not(:disabled){background:var(--kit-hover)}
 .kit-button[aria-expanded="true"]{background:var(--kit-hover)}
 .kit-button:disabled{opacity:.45;cursor:default}
-.kit-button[data-size="small"]{height:24px;padding:0 8px;font-weight:400}
+.kit-button[data-size="small"]{height:26px;padding:0 8px;font-weight:400}
 .kit-button[data-kind="primary"]{border-color:transparent;background:var(--dsw-alias-button-primary-fill,var(--kit-ink));color:var(--kit-base)}
 .kit-button[data-kind="danger"]{border-color:transparent;background:var(--kit-danger);color:#fff}
 .kit-button[data-kind="primary"]:hover:not(:disabled),.kit-button[data-kind="danger"]:hover:not(:disabled){opacity:.9}
@@ -146,51 +160,52 @@ window.__ModuleLoader__.load({
 .kit-button[data-kind="danger"]:hover:not(:disabled){background:var(--kit-danger)}
 .kit-button[data-kind="warning"]{border-color:color-mix(in srgb,var(--kit-danger) 30%,transparent);color:var(--kit-danger)}
 
-/* count tiles: one per kind of activity; a click hides or shows that kind */
-.kit-tiles{flex:none;display:flex;align-items:stretch;gap:5px;padding:12px var(--kit-gutter);border-bottom:1px solid var(--kit-l1)}
-.kit-tile{flex:1 1 0;min-width:0;display:flex;flex-direction:column;align-items:flex-start;gap:1px;padding:6px 7px 7px;border:1px solid color-mix(in srgb,var(--kit-tone,var(--kit-ink-3)) 34%,var(--kit-l1));border-radius:8px;background:color-mix(in srgb,var(--kit-tone,var(--kit-ink-3)) 9%,transparent);text-align:left;cursor:pointer;transition:background .12s ease,border-color .12s ease,opacity .12s ease}
-.kit-tile:hover{background:color-mix(in srgb,var(--kit-tone,var(--kit-ink-3)) 16%,transparent)}
-.kit-tile-top{display:flex;align-items:center;gap:5px;min-width:0}
+/* Count tiles retain their semantic colour: a pale fill and a stronger edge. */
+.kit-tiles{flex:none;display:flex;align-items:stretch;gap:6px;padding:14px var(--kit-gutter);border-bottom:1px solid var(--kit-l1)}
+.kit-tile{flex:1 1 0;min-width:0;display:flex;flex-direction:column;align-items:flex-start;gap:4px;padding:8px;border:1px solid color-mix(in srgb,var(--kit-tone,var(--kit-ink-3)) 45%,var(--kit-base));border-radius:var(--kit-radius);background:color-mix(in srgb,var(--kit-tone,var(--kit-ink-3)) 5%,var(--kit-base));text-align:left;cursor:pointer;transition:background .12s ease,border-color .12s ease}
+.kit-tile:hover{background:color-mix(in srgb,var(--kit-tone,var(--kit-ink-3)) 8%,var(--kit-base));border-color:color-mix(in srgb,var(--kit-tone,var(--kit-ink-3)) 60%,var(--kit-base))}
+.kit-tile-top{display:flex;align-items:center;gap:6px;min-width:0;max-width:100%}
 .kit-tile-top svg{flex:none;color:var(--kit-tone-ink,var(--kit-ink-3))}
-.kit-tile-count{font:var(--kit-font-strong);font-variant-numeric:tabular-nums;color:var(--kit-ink)}
-.kit-tile-label{max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font:var(--kit-font-micro);color:var(--kit-ink-2)}
-.kit-tile[data-off="true"]{border-color:var(--kit-l1);background:transparent}
-.kit-tile[data-off="true"] svg{opacity:.4}
-.kit-tile[data-off="true"] :is(.kit-tile-count,.kit-tile-label){color:var(--kit-ink-3);text-decoration:line-through;text-decoration-color:color-mix(in srgb,currentColor 50%,transparent)}
-.kit-tile[data-empty="true"]{opacity:.5}
+.kit-tile-count{min-width:0;overflow:hidden;text-overflow:ellipsis;font:600 16px/20px var(--kit-family);font-variant-numeric:tabular-nums;color:var(--kit-ink)}
+.kit-tile-label{max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font:400 11.5px/16px var(--kit-family);color:var(--kit-ink-2)}
+.kit-tile[data-off="true"]{border-color:var(--kit-l2);border-style:dashed;background:transparent}
+.kit-tile[data-off="true"] svg{color:var(--kit-ink-3)}
+.kit-tile[data-off="true"] .kit-tile-count{color:var(--kit-ink-3)}
+.kit-tile[data-off="true"] .kit-tile-label{color:var(--kit-ink-3);text-decoration:line-through;text-decoration-color:currentColor}
+.kit-tile[data-empty="true"] .kit-tile-count{color:var(--kit-ink-3)}
 
-/* the timeline: a sticky heading per day; each row a glyph in its tone, one
-   sentence with the time at its right, then chips and a quote */
-.kit-day{position:sticky;top:0;z-index:1;display:flex;align-items:baseline;gap:6px;margin:0;padding:12px var(--kit-gutter) 8px;background:var(--kit-base);font:var(--kit-font-eyebrow);color:var(--kit-ink-2)}
+/* Sticky day headings, a quiet rail, readable event text and metadata. */
+.kit-day{position:sticky;top:0;z-index:1;display:flex;align-items:baseline;gap:8px;margin:0;padding:14px var(--kit-gutter) 10px;background:var(--kit-base);font:var(--kit-font-eyebrow);color:var(--kit-ink-2)}
 .kit-day-count{font-weight:400;font-variant-numeric:tabular-nums;color:var(--kit-ink-3)}
-.kit-timeline{list-style:none;margin:0;padding:2px var(--kit-gutter) 4px}
-.kit-timeline>li{position:relative;display:flex;gap:10px;padding:0 0 16px}
-.kit-timeline>li:not(:last-child)::before{content:'';position:absolute;left:11.5px;top:28px;bottom:4px;width:1px;background:var(--kit-l1)}
+.kit-timeline{list-style:none;margin:0;padding:2px var(--kit-gutter) 6px}
+.kit-timeline>li{position:relative;display:flex;gap:10px;padding:0 0 20px}
+.kit-timeline>li:not(:last-child)::before{content:'';position:absolute;left:12.5px;top:30px;bottom:5px;width:1px;background:var(--kit-l1)}
 .kit-timeline>li[data-fresh="true"]{animation:kit-drop .38s cubic-bezier(.2,.9,.25,1.04) backwards}
-.kit-tl-icon{flex:none;display:flex;align-items:center;justify-content:center;width:24px;height:24px;border-radius:50%;border:1px solid color-mix(in srgb,var(--kit-tone,var(--kit-ink-3)) 36%,var(--kit-l1));background:color-mix(in srgb,var(--kit-tone,transparent) 8%,var(--kit-base));color:var(--kit-tone-ink,var(--kit-ink-3))}
+.kit-tl-icon{flex:none;display:flex;align-items:center;justify-content:center;width:26px;height:26px;border-radius:8px;border:1px solid color-mix(in srgb,var(--kit-tone,var(--kit-ink-3)) 20%,var(--kit-l1));background:color-mix(in srgb,var(--kit-tone,transparent) 6%,var(--kit-base));color:var(--kit-tone-ink,var(--kit-ink-3))}
 .kit-tl-main{flex:1;min-width:0;padding-top:2px}
 .kit-tl-text{color:var(--kit-ink-2);overflow-wrap:anywhere}
 .kit-tl-text::after{content:'';display:table;clear:both}
 .kit-tl-time{float:right;margin-left:10px;font:var(--kit-font-meta);line-height:20px;font-variant-numeric:tabular-nums;color:var(--kit-ink-3);white-space:nowrap}
 .kit-tl-name{font-weight:600;color:var(--kit-ink)}
-.kit-chips{display:flex;flex-wrap:wrap;gap:4px;margin-top:5px}
-.kit-chip{display:inline-flex;align-items:center;gap:4px;max-width:100%;height:20px;padding:0 7px;border:1px solid var(--kit-l2);border-radius:5px;color:var(--kit-ink-2);font:var(--kit-font-meta);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.kit-chips{display:flex;flex-wrap:wrap;gap:5px;margin-top:6px}
+.kit-chip{display:inline-flex;align-items:center;gap:4px;max-width:100%;height:22px;padding:0 7px;border:1px solid var(--kit-l1);border-radius:6px;background:var(--kit-surface);color:var(--kit-ink-2);font:var(--kit-font-meta);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .kit-chip.kit-mono{font-family:var(--kit-mono);font-size:11.5px}
-.kit-chip[data-tone]{border-color:color-mix(in srgb,var(--kit-tone) 40%,transparent);color:var(--kit-tone-ink)}
-.kit-chip[data-fill="true"]{background:color-mix(in srgb,var(--kit-tone,var(--kit-ink-3)) 10%,transparent)}
+.kit-chip[data-tone]{border-color:color-mix(in srgb,var(--kit-tone) 25%,var(--kit-l1));color:var(--kit-tone-ink)}
+.kit-chip[data-fill="true"]{background:color-mix(in srgb,var(--kit-tone,var(--kit-ink-3)) 7%,transparent)}
 .kit-chip[data-dashed="true"]{border-style:dashed}
-.kit-quote{margin-top:6px;padding-left:10px;border-left:2px solid color-mix(in srgb,var(--kit-tone,var(--kit-ink-3)) 45%,transparent);color:var(--kit-ink-2);display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;overflow-wrap:anywhere}
+.kit-quote{margin-top:8px;padding:0 9px;border-left:2px solid color-mix(in srgb,var(--kit-tone,var(--kit-ink-3)) 35%,var(--kit-l1));border-radius:0 6px 6px 0;background:var(--kit-surface);color:var(--kit-ink-2);display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;overflow-wrap:anywhere}
 
-/* a narrow card keeps the numbers and drops the words */
-@container kit-box (max-width:340px){.kit-tiles{gap:4px}.kit-tile{align-items:center;padding:6px 4px}.kit-tile-label{display:none}}
-@container kit-box (max-width:300px){.kit-summary{visibility:hidden}}
-
+/* Keep labels at ordinary sidebar widths; only the tightest layout drops them. */
+@container kit-box (max-width:340px){.kit-tiles{gap:4px}.kit-tile{padding:7px 5px}.kit-tile-top{gap:4px}.kit-tile-label{font-size:11px}}
+@container kit-box (max-width:280px){.kit-tile{align-items:center}.kit-tile-label{display:none}.kit-header{gap:5px}.kit-views{gap:12px}}
+@container kit-box (max-width:300px){.kit-header .kit-summary{display:none}}
+@media (hover:none){.kit-icon-button{min-width:30px;min-height:30px}}
 @keyframes kit-spin{to{transform:rotate(360deg)}}
 @keyframes kit-pulse{0%,100%{opacity:1}50%{opacity:.35}}
 @keyframes kit-shimmer{0%{background-position:100% 0}100%{background-position:-100% 0}}
 @keyframes kit-rise{from{opacity:0;transform:translateY(4px)}to{opacity:1;transform:none}}
 @keyframes kit-drop{from{opacity:0;transform:translateY(-6px)}to{opacity:1;transform:none}}
-/* Motion is decoration: every state it draws is also written in words and colour. */
+/* Motion is decoration: every state is also written in words. */
 @media (prefers-reduced-motion: reduce){
   :where(.kit-root,.kit-float),:where(.kit-root,.kit-float) :where(*,*::before,*::after){animation:none!important;transition:none!important}
 }
@@ -260,7 +275,7 @@ window.__ModuleLoader__.load({
         }, option.icon ?? null, option.label)))
     }
 
-    /** One kind of activity as a tinted tile: its glyph, its count, its name. A click hides or shows the kind. */
+    /** One kind of activity as a neutral tile: its glyph, its count, its name. A click hides or shows the kind. */
     function Tile({ tone, icon, count, label, title, shown, onToggle }) {
       return h('button', {
         type: 'button',
@@ -632,11 +647,12 @@ window.__ModuleLoader__.load({
 
     // ---- data ----------------------------------------------------------------
 
-    async function call(route, body) {
+    async function call(route, body, signal) {
       const response = await fetch(`api/session-handoff/${route}`, {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
         body: JSON.stringify(body ?? {}),
+        signal,
       })
       let parsed
       try { parsed = await response.json() } catch { throw new Error(`HTTP ${response.status}`) }
@@ -644,7 +660,6 @@ window.__ModuleLoader__.load({
       return parsed.value
     }
 
-    /** Poll the board while the tab is visible and the window is in front. */
     /**
      * The sessions that finished while the reader was looking at something
      * else — exactly the fact the sidebar marks with its blue dot. It lives in
@@ -674,37 +689,42 @@ window.__ModuleLoader__.load({
       }, [snapshot])
     }
 
+    /** Share an in-flight request between polling and manual refresh. */
     function useBoard(active) {
-      const [state, setState] = useState({ data: null, error: null, loading: true })
-      const busy = useRef(false)
+      const [state, setState] = useState({ data: null, error: null })
+      const pending = useRef(null)
       const alive = useRef(true)
       const scanning = useRef(false)
-      const load = useCallback(async () => {
-        if (busy.current) return
-        busy.current = true
-        try {
-          const data = await call('board')
-          scanning.current = data?.scan?.state === 'reading'
-          if (alive.current) setState({ data, error: null, loading: false })
-        } catch (error) {
-          if (alive.current) setState(previous => ({ ...previous, error: error instanceof Error ? error.message : String(error), loading: false }))
-        } finally {
-          busy.current = false
-        }
-      }, [])
       useEffect(() => {
         alive.current = true
-        if (!active) return () => { alive.current = false }
+        return () => { alive.current = false }
+      }, [])
+      const load = useCallback(() => {
+        if (pending.current === null) {
+          pending.current = call('board', undefined, AbortSignal.timeout(15_000))
+            .then(data => {
+              scanning.current = data?.scan?.state === 'reading'
+              if (alive.current) setState({ data, error: null })
+            }, error => {
+              if (alive.current) setState(previous => ({ ...previous, error: error instanceof Error ? error.message : String(error) }))
+            })
+            .finally(() => { pending.current = null })
+        }
+        return pending.current
+      }, [])
+      useEffect(() => {
+        if (!active) return undefined
+        let stopped = false
         let timer
         const tick = async () => {
           if (document.visibilityState === 'visible') await load()
-          if (alive.current) timer = setTimeout(tick, scanning.current ? SCAN_POLL_MS : POLL_MS)
+          if (!stopped) timer = setTimeout(tick, scanning.current ? SCAN_POLL_MS : POLL_MS)
         }
         void tick()
         const onVisible = () => { if (document.visibilityState === 'visible') void load() }
         document.addEventListener('visibilitychange', onVisible)
         return () => {
-          alive.current = false
+          stopped = true
           clearTimeout(timer)
           document.removeEventListener('visibilitychange', onVisible)
         }
@@ -813,13 +833,12 @@ window.__ModuleLoader__.load({
         }
         return pair
       }
-      let handoffs = 0
       for (const event of events) {
         ensure(event.from, event.fromTitle)
         ensure(event.to, null)
         if (event.time < since) continue
         const pair = event.kind === 'message' ? pairOf(event.from, event.to) : pairOf(event.to, event.from)
-        if (event.kind === 'message') { pair.messages += 1; handoffs += 1 }
+        if (event.kind === 'message') pair.messages += 1
         if (event.kind === 'reply') pair.replies += 1
         if (event.time > pair.lastAt) { pair.lastAt = event.time; pair.last = event }
       }
@@ -861,10 +880,9 @@ window.__ModuleLoader__.load({
                 : session.running ? 'working'
                 : fact.liveIn.some(message => message.state === 'queued') ? 'queued'
                   : 'idle'
-        fact.linked = fact.out.length + fact.in.length > 0
         fact.busy = fact.status !== 'idle' && fact.status !== 'archived' && fact.status !== 'missing' || fact.liveOut.length > 0
       }
-      return { sessions, workspaces, pairs: [...pairs.values()], facts, events, handoffs }
+      return { sessions, workspaces, pairs: [...pairs.values()], facts, events }
     }
 
     /** The state an arrow shows: the most urgent of its pairs. */
@@ -1265,15 +1283,15 @@ window.__ModuleLoader__.load({
       delete: () => h(Icon, { size: 12, d: 'M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3' }),
     }
 
-    /** Tab glyph: one session handing work to two others, in the theme's accent. */
+    /** Iris session branches; the same connected silhouette as the bundle icon. */
     function TabGlyph(size) {
-      const s = typeof size === 'number' ? size : 14
+      const s = typeof size === 'number' ? size : 16
       return h('span', { className: 'shb-tab-glyph' },
         h('svg', { width: s, height: s, viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', strokeWidth: 1.8, strokeLinecap: 'round', strokeLinejoin: 'round', 'aria-hidden': true },
-          h('rect', { x: 2.5, y: 9, width: 7, height: 6, rx: 1.6 }),
-          h('rect', { x: 14.5, y: 3.5, width: 7, height: 6, rx: 1.6 }),
-          h('rect', { x: 14.5, y: 14.5, width: 7, height: 6, rx: 1.6 }),
-          h('path', { d: 'M9.5 12h1.5a2 2 0 0 0 2-2V8.5a2 2 0 0 1 1.5-1.9M11 12a2 2 0 0 1 2 2v1.5a2 2 0 0 0 1.5 1.9' })))
+          h('path', { d: 'M9.5 12H12a1 1 0 0 0 1-1V7.5a1 1 0 0 1 1-1h1M12 12a1 1 0 0 1 1 1v3.5a1 1 0 0 0 1 1h1' }),
+          h('rect', { x: 2.5, y: 9, width: 7, height: 6, rx: 1.6, fill: 'currentColor', fillOpacity: .08 }),
+          h('rect', { x: 15, y: 3.5, width: 6.5, height: 6, rx: 1.6, fill: 'currentColor', fillOpacity: .08 }),
+          h('rect', { x: 15, y: 14.5, width: 6.5, height: 6, rx: 1.6, fill: 'currentColor', fillOpacity: .08 })))
     }
 
     /** Status mark: a turning ring while working, amber while waiting for an answer. */
@@ -1443,7 +1461,7 @@ window.__ModuleLoader__.load({
         'data-focus': focus ? 'true' : undefined,
         'data-open': open ? 'true' : undefined,
         'aria-haspopup': 'dialog',
-        'aria-expanded': open ? 'true' : undefined,
+        'aria-expanded': open,
         style: { animationDelay: `${Math.min(index, 14) * 28}ms` },
         title: [name, workspace, activity, canOpen ? t('row.open') : null].filter(Boolean).join('\n'),
         'aria-label': t('select', { name }),
@@ -1695,7 +1713,7 @@ window.__ModuleLoader__.load({
               focus: id === focus,
               dim: focus !== null && !near.has(id),
               idle: !model.facts.get(id)?.busy && !unreadIds.has(id),
-      unread: unreadIds.has(id),
+              unread: unreadIds.has(id),
               open: id === openId,
               onSelect,
               onOpen,
@@ -1755,7 +1773,8 @@ window.__ModuleLoader__.load({
       const closeRef = useRef(onClose)
       closeRef.current = onClose
       const [pos, setPos] = useState(null)
-      const cardWidth = Math.min(width, Math.max(220, window.innerWidth - 2 * POP_MARGIN))
+      const cardWidth = Math.min(width, Math.max(0, window.innerWidth - 2 * POP_MARGIN))
+      const isPlaced = pos !== null
 
       const place = useCallback(() => {
         const card = cardRef.current
@@ -1767,6 +1786,9 @@ window.__ModuleLoader__.load({
         setPos(current => current !== null && current.left === next.left && current.top === next.top ? current : next)
       }, [anchor, cardWidth])
       useLayoutEffect(place)
+      useLayoutEffect(() => {
+        if (isPlaced) cardRef.current?.focus({ preventScroll: true })
+      }, [anchor, isPlaced])
 
       useEffect(() => {
         if (anchor === null) {
@@ -1814,6 +1836,7 @@ window.__ModuleLoader__.load({
       return createPortal(h('div', {
         ref: cardRef,
         role: 'dialog',
+        tabIndex: -1,
         'aria-label': label,
         className: 'shb-pop-layer shb-float',
         style: { left: pos?.left ?? -9999, top: pos?.top ?? -9999, width: cardWidth, visibility: pos === null ? 'hidden' : 'visible' },
@@ -1836,7 +1859,6 @@ window.__ModuleLoader__.load({
       const session = model.sessions.get(id)
       const fact = model.facts.get(id)
       const [copied, setCopied] = useState(false)
-      useEffect(() => { setCopied(false) }, [id])
       if (session === undefined || fact === undefined) return null
       const name = sessionName(session, t)
       const workspace = model.workspaces.get(session.workspaceId)
@@ -2280,6 +2302,23 @@ window.__ModuleLoader__.load({
 
     // ---- the tab -----------------------------------------------------------------
 
+    function navigateViewTabs(event) {
+      if (event.target.getAttribute('role') !== 'tab') return
+      const tabs = [...event.target.parentElement.children]
+      const index = tabs.indexOf(event.target)
+      let next
+      switch (event.key) {
+        case 'ArrowLeft': next = tabs[(index + tabs.length - 1) % tabs.length]; break
+        case 'ArrowRight': next = tabs[(index + 1) % tabs.length]; break
+        case 'Home': next = tabs[0]; break
+        case 'End': next = tabs.at(-1); break
+        default: return
+      }
+      event.preventDefault()
+      next.focus()
+      if (next !== event.target) next.click()
+    }
+
     function makeTab(ctx, t) {
       const openSession = id => {
         try { ctx.get('uiWorkspace')?.openSession(id) } catch { /* not available in this shell */ }
@@ -2301,12 +2340,17 @@ window.__ModuleLoader__.load({
         const [seenAt, setSeenAt] = useState(() => Number(readStored(SEEN_KEY)) || 0)
         const loaded = board.data !== null
         useEffect(() => {
-          if (!loaded) return
-          const next = view === 'activity' || seenAt === 0 ? Math.max(newest, 1) : seenAt
-          if (next <= seenAt) return
-          setSeenAt(next)
-          writeStored(SEEN_KEY, String(next))
-        }, [loaded, view, newest, seenAt])
+          if (!loaded || visible === false || (view !== 'activity' && seenAt !== 0)) return undefined
+          const markSeen = () => {
+            const next = Math.max(newest, 1)
+            if (document.hidden || next <= seenAt) return
+            setSeenAt(next)
+            writeStored(SEEN_KEY, String(next))
+          }
+          markSeen()
+          document.addEventListener('visibilitychange', markSeen)
+          return () => document.removeEventListener('visibilitychange', markSeen)
+        }, [loaded, view, newest, seenAt, visible])
         const setView = useCallback(next => {
           setViewState(next)
           setSelected(null)
@@ -2403,7 +2447,7 @@ window.__ModuleLoader__.load({
         // whom, and the Activity of what they did, in order — then how many
         // sessions work or wait.
         const fresh = view !== 'activity' && newest > seenAt
-        const header = h('div', { className: 'shb-header' },
+        const header = h('div', { className: 'shb-header', onKeyDown: navigateViewTabs },
           h(ViewTabs, {
             label: t('view.label'),
             value: view,
@@ -2470,22 +2514,34 @@ window.__ModuleLoader__.load({
             : null,
           scan?.state === 'reading' ? h('div', { className: 'shb-banner', role: 'status' }, t('scan.reading', { done: scan.done, total: scan.total })) : null,
           scan?.state === 'unavailable' ? h('div', { className: 'shb-banner' }, t('scan.unavailable')) : null,
-          h('div', { className: 'shb-body', 'data-pinned': pinned ? 'true' : undefined }, body),
+          h('div', {
+            className: 'shb-body',
+            role: 'tabpanel',
+            'aria-label': t(view === 'map' ? 'view.map' : 'view.activity'),
+            'data-pinned': pinned ? 'true' : undefined,
+          }, body),
           selected === null ? null : h(AnchoredPopover, { anchor: selected.el, onClose: close, label: sessionName(model.sessions.get(selected.id), t) },
-            h(PopCard, { id: selected.id, model, t, now, windowKey, currentId, onSelect: select, onOpen: openSession })))
+            h(PopCard, { key: selected.id, id: selected.id, model, t, now, windowKey, currentId, onSelect: select, onOpen: openSession })))
       }
     }
 
     // ---- styles ------------------------------------------------------------------
 
-    // Everything both cards wear comes from the kit above. What follows is the
+    // Everything all three cards share comes from the kit above. What follows is the
     // Sessions card's own: the diagram, at the scale of Better Sidebar's Tasks
     // graph (12px names, 11px fine print, no shadow in flow), and the window a
     // card opens. One accent (business-primary) for the sessions at work, amber
     // only for a handoff that waits for an answer.
 
     const CSS = `${kitCss(KIT_CSS)}
-.shb-tab-glyph{display:inline-flex;color:var(--dsw-alias-brand-primary,var(--shb-ink))}
+:where(.shb-root,.shb-float,.shb-tab-glyph){--shb-brand:#6957b8}
+[data-ds-dark-theme] :where(.shb-root,.shb-float,.shb-tab-glyph){--shb-brand:#b1a2ed}
+.shb-tab-glyph{display:inline-flex;color:var(--shb-brand)}
+
+/* Keep the filter name available to assistive technology in a narrow panel. */
+@container shb-box (max-width:280px){
+  .shb-tile-label{display:block;position:absolute;width:1px;height:1px;clip-path:inset(50%);white-space:nowrap}
+}
 
 /* a session named in a sentence; it opens that session's window */
 .shb-name{font-weight:600;color:var(--shb-ink);cursor:pointer;overflow-wrap:anywhere}
@@ -2498,9 +2554,9 @@ window.__ModuleLoader__.load({
 .shb-dot::before{content:'';width:6px;height:6px;border-radius:50%;background:var(--shb-ink-3)}
 .shb-dot[data-status="working"]::before{display:none}
 .shb-dot svg{display:block;animation:shb-spin 1.1s linear infinite}
-.shb-ring-track{stroke:color-mix(in srgb,var(--shb-accent) 22%,transparent)}
+.shb-ring-track{stroke:color-mix(in srgb,var(--shb-accent) 16%,transparent)}
 .shb-ring-arc{stroke:var(--shb-accent)}
-.shb-dot[data-status="waiting"]::before,.shb-dot[data-status="asked"]::before{width:7px;height:7px;background:var(--shb-warn);box-shadow:0 0 0 2px color-mix(in srgb,var(--shb-warn) 25%,transparent)}
+.shb-dot[data-status="waiting"]::before,.shb-dot[data-status="asked"]::before{width:7px;height:7px;background:var(--shb-warn);box-shadow:0 0 0 2px color-mix(in srgb,var(--shb-warn) 14%,transparent)}
 .shb-dot[data-status="queued"]::before{width:7px;height:7px;background:transparent;border:1.5px dashed var(--shb-accent)}
 .shb-dot[data-status="archived"]::before,.shb-dot[data-status="missing"]::before{background:transparent;border:1.2px solid var(--shb-ink-3)}
 
@@ -2514,7 +2570,7 @@ window.__ModuleLoader__.load({
 .shb-dg{flex:1;min-width:0;min-height:0;display:flex;flex-direction:column}
 /* Never a horizontal scrollbar: the canvas is fitted to the panel's width, so
    the only scroll the diagram ever needs is down. */
-.shb-dg-scroll{flex:1;min-width:0;min-height:0;overflow-x:hidden;overflow-y:auto;scrollbar-width:thin;background-image:radial-gradient(circle,var(--shb-l2) .7px,transparent .7px);background-size:16px 16px;background-position:0 0}
+.shb-dg-scroll{flex:1;min-width:0;min-height:0;overflow-x:hidden;overflow-y:auto;scrollbar-width:thin;background-color:var(--shb-base);background-image:radial-gradient(circle,color-mix(in srgb,var(--shb-ink) 9%,transparent) .6px,transparent .6px);background-size:16px 16px;background-position:0 0}
 /* The sizer is the canvas at the size the view draws it: a scaled canvas (see
    DIAGRAM_WIDE) sits inside it, and the clip keeps the unscaled layout wider
    than the sizer from ever asking the panel for a scrollbar. */
@@ -2544,66 +2600,64 @@ window.__ModuleLoader__.load({
 
 /* The packet on a live wire. It walks the path itself (offset-path), so the
    motion is composited and the graph never re-renders to animate it. */
-.shb-dg-comet{position:absolute;top:0;left:0;width:6px;height:6px;border-radius:50%;background:var(--shb-accent);box-shadow:0 0 0 3px color-mix(in srgb,var(--shb-accent) 24%,transparent);offset-rotate:0deg;animation:shb-comet 1.9s cubic-bezier(.45,.05,.55,.95) infinite;pointer-events:none}
+.shb-dg-comet{position:absolute;top:0;left:0;width:6px;height:6px;border-radius:50%;background:var(--shb-accent);box-shadow:0 0 0 3px color-mix(in srgb,var(--shb-accent) 14%,transparent);offset-rotate:0deg;animation:shb-comet 1.9s cubic-bezier(.45,.05,.55,.95) infinite;pointer-events:none}
 
 /* The state chip on a link. It sits ON the curve, so it is painted like the
    cards (layer-1 fill) and rides above the arrows. */
-.shb-dg-chip{position:absolute;z-index:2;display:inline-flex;align-items:center;gap:4px;max-width:160px;height:18px;padding:0 7px;transform:translate(-50%,-50%);border:1px solid var(--shb-l2);border-radius:9px;background:var(--shb-layer);font:var(--shb-font-micro);line-height:16px;color:var(--shb-ink-2);white-space:nowrap;overflow:hidden;cursor:default;transition:left .3s cubic-bezier(.2,.9,.25,1),top .3s cubic-bezier(.2,.9,.25,1),opacity .18s ease}
-.shb-dg-chip[data-state="live"]{color:var(--shb-accent);border-color:color-mix(in srgb,var(--shb-accent) 42%,transparent)}
-.shb-dg-chip[data-state="waiting"]{color:var(--shb-warn-ink);border-color:color-mix(in srgb,var(--shb-warn) 55%,transparent);background:color-mix(in srgb,var(--shb-warn) 12%,var(--shb-layer))}
+.shb-dg-chip{position:absolute;z-index:2;display:inline-flex;align-items:center;gap:4px;max-width:160px;height:18px;padding:0 7px;transform:translate(-50%,-50%);border:1px solid var(--shb-l2);border-radius:var(--shb-control-radius,8px);background:var(--shb-surface,var(--shb-layer));font:var(--shb-font-micro);line-height:16px;color:var(--shb-ink-2);white-space:nowrap;overflow:hidden;cursor:default;transition:left .3s cubic-bezier(.2,.9,.25,1),top .3s cubic-bezier(.2,.9,.25,1),opacity .18s ease}
+.shb-dg-chip[data-state="live"]{color:var(--shb-accent);border-color:color-mix(in srgb,var(--shb-accent) 26%,var(--shb-l2))}
+.shb-dg-chip[data-state="waiting"]{color:var(--shb-warn-ink);border-color:color-mix(in srgb,var(--shb-warn) 32%,var(--shb-l2));background:color-mix(in srgb,var(--shb-warn) 5%,var(--shb-surface,var(--shb-layer)))}
 .shb-chip-text{overflow:hidden;text-overflow:ellipsis}
 
 /* ── the session card ─────────────────────────────────────────────────── */
 
 .shb-dg-slot{position:absolute;top:0;left:0;transition:transform .3s cubic-bezier(.2,.9,.25,1)}
-.shb-dg-card{position:relative;display:flex;flex-direction:column;width:100%;height:100%;padding:0;border:1px solid var(--shb-l2);border-radius:8px;background:var(--shb-layer);overflow:hidden;text-align:left;cursor:pointer;animation:shb-card-in .32s cubic-bezier(.2,.9,.25,1.06) backwards}
-.shb-dg-card:hover{border-color:color-mix(in srgb,var(--shb-accent) 45%,var(--shb-l2))}
-.shb-dg-card[data-status="working"]{--shb-tint:8%;--shb-tone:var(--shb-accent);border-color:color-mix(in srgb,var(--shb-accent) 42%,transparent)}
-.shb-dg-card[data-status="waiting"]{--shb-tint:12%;--shb-tone:var(--shb-warn);border-color:color-mix(in srgb,var(--shb-warn) 58%,transparent)}
-.shb-dg-card[data-status="asked"]{--shb-tint:8%;--shb-tone:var(--shb-warn);border-color:color-mix(in srgb,var(--shb-warn) 46%,transparent)}
-.shb-dg-card[data-status="queued"]{--shb-tint:4%;--shb-tone:var(--shb-accent);border-style:dashed;border-color:color-mix(in srgb,var(--shb-accent) 45%,transparent)}
-.shb-dg-card[data-status="archived"],.shb-dg-card[data-status="missing"]{--shb-tint:0%;border-style:dashed;opacity:.72}
-/* This conversation: the accent edge, the way the Tasks graph marks its root. */
-.shb-dg-card[data-current="true"]{border-color:var(--shb-accent);border-width:2px}
-/* A card that is not at work — the other end of a handoff. A grey wash and a
-   grey name, so the panel keeps its one accent for the sessions that are
-   actually running, and the two kinds of card are told apart at a glance. */
-.shb-dg-card[data-idle="true"]{--shb-tint:9%;--shb-tone:var(--shb-ink-3);border-color:var(--shb-l2)}
-.shb-dg-card[data-idle="true"] .shb-dg-bar{background:color-mix(in srgb,var(--shb-ink-3) 5%,var(--shb-layer))}
-.shb-dg-card[data-idle="true"] .shb-dg-name{color:var(--shb-ink-2)}
-.shb-dg-card[data-idle="true"] .shb-dg-activity{color:var(--shb-ink-3)}
+.shb-dg-card{position:relative;display:flex;flex-direction:column;width:100%;height:100%;padding:0;border:1px solid color-mix(in srgb,var(--shb-tone,var(--shb-ink-3)) 45%,var(--shb-base));border-radius:var(--shb-radius,10px);background:var(--shb-base);overflow:hidden;text-align:left;cursor:pointer;animation:shb-card-in .32s cubic-bezier(.2,.9,.25,1.06) backwards}
+.shb-dg-card:hover{border-color:color-mix(in srgb,var(--shb-tone,var(--shb-ink-3)) 60%,var(--shb-base))}
+.shb-dg-card[data-status="working"]{--shb-tint:5%;--shb-tone:var(--shb-accent)}
+.shb-dg-card[data-status="waiting"]{--shb-tint:6%;--shb-tone:var(--shb-warn)}
+.shb-dg-card[data-status="asked"]{--shb-tint:4%;--shb-tone:var(--shb-warn)}
+.shb-dg-card[data-status="queued"]{--shb-tint:3%;--shb-tone:var(--shb-accent);border-style:dashed}
+/* This conversation: a second edge drawn inside the fixed box, not a thicker
+   layout border that would steal two pixels from the preview. It also leaves
+   the keyboard outline and open-card shadow independent. */
+.shb-dg-card[data-current="true"]{border-color:var(--shb-accent)}
+.shb-dg-card[data-current="true"]::after{content:'';position:absolute;inset:0;border:1px solid var(--shb-accent);border-radius:calc(var(--shb-radius,10px) - 1px);pointer-events:none}
+/* Idle cards stay neutral without fading their names: the state pill and
+   untinted surface distinguish them from the sessions that are at work. */
+.shb-dg-card[data-idle="true"]{--shb-tint:0%;--shb-tone:var(--shb-ink-3);border-color:var(--shb-l2)}
+.shb-dg-card[data-idle="true"] .shb-dg-bar{background:var(--shb-base)}
 /* A session that finished while the reader was elsewhere. It is not at work, so
    it must not wear the working accent, and it is news, so it must not fade into
    the grey either: it takes the app's own "done" colour — the one the sidebar's
    unread dot uses — as a wash, a pill and a bar line. */
-.shb-dg-card[data-unread="true"]{--shb-tint:8%;--shb-tone:var(--shb-done);border-color:color-mix(in srgb,var(--shb-done) 40%,transparent)}
-.shb-dg-card[data-unread="true"] .shb-dg-bar{background:color-mix(in srgb,var(--shb-done) 4%,var(--shb-layer))}
+.shb-dg-card[data-unread="true"]{--shb-tint:5%;--shb-tone:var(--shb-done)}
+.shb-dg-card[data-unread="true"] .shb-dg-bar{background:color-mix(in srgb,var(--shb-done) 3%,var(--shb-base))}
 .shb-dg-card[data-unread="true"] .shb-dg-activity{color:var(--shb-done)}
 /* Pointing at a grey card may not turn it green: the accent belongs to the
    sessions that are running. */
-.shb-dg-card[data-idle="true"]:hover{border-color:color-mix(in srgb,var(--shb-ink-3) 45%,var(--shb-l2))}
-.shb-dg-card[data-dim="true"]{opacity:.42}
+.shb-dg-card[data-idle="true"]:hover{border-color:color-mix(in srgb,var(--shb-ink-3) 40%,var(--shb-l2))}
+.shb-dg-card[data-dim="true"]{opacity:.55}
 /* The marks of "this is the card you are pointing at / reading" follow the
    card's own tone, so opening the window on a grey card rings it grey instead of
    claiming it is at work. */
-.shb-dg-card[data-focus="true"],.shb-dg-card[data-open="true"]{border-color:color-mix(in srgb,var(--shb-tone,var(--shb-accent)) 55%,var(--shb-l2))}
-.shb-dg-card[data-open="true"]{box-shadow:0 0 0 2px color-mix(in srgb,var(--shb-tone,var(--shb-accent)) 32%,transparent)}
+.shb-dg-card[data-focus="true"],.shb-dg-card[data-open="true"]{border-color:color-mix(in srgb,var(--shb-tone,var(--shb-ink-3)) 65%,var(--shb-base))}
+.shb-dg-card[data-open="true"]{box-shadow:0 0 0 2px color-mix(in srgb,var(--shb-tone,var(--shb-ink-3)) 18%,transparent)}
 
-.shb-dg-top{flex:1;min-height:0;display:flex;flex-direction:column;gap:2px;padding:6px 9px 5px;overflow:hidden;background:color-mix(in srgb,var(--shb-tone,var(--shb-accent)) var(--shb-tint,0%),var(--shb-layer))}
+.shb-dg-top{flex:1;min-height:0;display:flex;flex-direction:column;gap:2px;padding:6px 9px 5px;overflow:hidden;background:color-mix(in srgb,var(--shb-tone,var(--shb-ink-3)) var(--shb-tint,0%),var(--shb-base))}
 .shb-dg-top-row{flex:none;display:flex;align-items:center;gap:6px;height:15px;min-width:0}
-.shb-dg-where{flex:1;min-width:0;text-align:right;font:var(--shb-font-micro);line-height:15px;color:var(--shb-ink-3);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.shb-dg-where{flex:1;min-width:0;text-align:right;font:var(--shb-font-micro);line-height:15px;color:var(--shb-ink-2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .shb-dg-where[data-current="true"]{color:var(--shb-accent)}
 
 /* The state pill. It is the card's one strong colour, so a narrow card can be
    read from its top-left corner alone. */
-.shb-dg-pill{flex:none;display:inline-flex;align-items:center;height:15px;padding:0 5px;border:1px solid var(--shb-l2);border-radius:4px;font:var(--shb-font-micro);line-height:13px;white-space:nowrap}
-.shb-dg-pill[data-status="working"]{color:var(--shb-accent);border-color:color-mix(in srgb,var(--shb-accent) 40%,transparent);background:color-mix(in srgb,var(--shb-accent) 13%,transparent)}
-.shb-dg-pill[data-status="queued"]{color:var(--shb-accent);border-color:color-mix(in srgb,var(--shb-accent) 35%,transparent);border-style:dashed}
-.shb-dg-pill[data-status="waiting"]{color:var(--shb-warn-ink);border-color:color-mix(in srgb,var(--shb-warn) 50%,transparent);background:color-mix(in srgb,var(--shb-warn) 15%,transparent)}
-.shb-dg-pill[data-status="asked"]{color:var(--shb-warn-ink);border-color:color-mix(in srgb,var(--shb-warn) 40%,transparent)}
-.shb-dg-pill[data-status="idle"]{color:var(--shb-ink-3);border-color:var(--shb-l1);background:transparent}
-.shb-dg-pill[data-status="unread"]{color:var(--shb-done);border-color:color-mix(in srgb,var(--shb-done) 42%,transparent);background:color-mix(in srgb,var(--shb-done) 12%,transparent)}
-.shb-dg-pill[data-status="archived"],.shb-dg-pill[data-status="missing"]{color:var(--shb-ink-3)}
+.shb-dg-pill{flex:none;display:inline-flex;align-items:center;height:15px;padding:0 5px;border:1px solid var(--shb-l2);border-radius:var(--shb-control-radius,8px);font:var(--shb-font-micro);line-height:13px;white-space:nowrap}
+.shb-dg-pill[data-status="working"]{color:var(--shb-accent);border-color:color-mix(in srgb,var(--shb-accent) 26%,var(--shb-l1));background:color-mix(in srgb,var(--shb-accent) 8%,transparent)}
+.shb-dg-pill[data-status="queued"]{color:var(--shb-accent);border-color:color-mix(in srgb,var(--shb-accent) 26%,var(--shb-l1));border-style:dashed}
+.shb-dg-pill[data-status="waiting"]{color:var(--shb-warn-ink);border-color:color-mix(in srgb,var(--shb-warn) 32%,var(--shb-l1));background:color-mix(in srgb,var(--shb-warn) 9%,transparent)}
+.shb-dg-pill[data-status="asked"]{color:var(--shb-warn-ink);border-color:color-mix(in srgb,var(--shb-warn) 26%,var(--shb-l1))}
+.shb-dg-pill[data-status="idle"]{color:var(--shb-ink-2);border-color:var(--shb-l2);background:transparent}
+.shb-dg-pill[data-status="unread"]{color:var(--shb-done);border-color:color-mix(in srgb,var(--shb-done) 28%,var(--shb-l1));background:color-mix(in srgb,var(--shb-done) 8%,transparent)}
 
 /* The name: two lines, so a long session title stays whole instead of
    ellipsizing to two characters. */
@@ -2613,15 +2667,15 @@ window.__ModuleLoader__.load({
 .shb-dg-preview{flex:none;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;overflow-wrap:anywhere;margin-top:2px;font:var(--shb-font-micro);color:var(--shb-ink-2)}
 .shb-dg-preview[data-empty="true"]{color:var(--shb-ink-3)}
 
-.shb-dg-bar{position:relative;flex:none;display:flex;align-items:center;gap:5px;height:22px;padding:0 8px;border-top:1px solid var(--shb-l2);background:var(--shb-base);font:var(--shb-font-micro);line-height:16px;color:var(--shb-ink-2);overflow:hidden}
+.shb-dg-bar{position:relative;flex:none;display:flex;align-items:center;gap:5px;height:22px;padding:0 8px;border-top:1px solid color-mix(in srgb,var(--shb-tone,var(--shb-ink-3)) 30%,var(--shb-base));background:color-mix(in srgb,var(--shb-tone,var(--shb-ink-3)) 2%,var(--shb-base));font:var(--shb-font-micro);line-height:16px;color:var(--shb-ink-2);overflow:hidden}
 .shb-dg-activity{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .shb-dg-card[data-status="working"] .shb-dg-activity,.shb-dg-card[data-status="queued"] .shb-dg-activity{color:var(--shb-accent)}
 .shb-dg-card[data-status="waiting"] .shb-dg-activity,.shb-dg-card[data-status="asked"] .shb-dg-activity{color:var(--shb-warn-ink)}
-.shb-dg-time{flex:none;font-variant-numeric:tabular-nums;color:var(--shb-ink-3)}
+.shb-dg-time{flex:none;font-variant-numeric:tabular-nums;color:var(--shb-ink-2)}
 
 /* Working: a light band sweeps the bar, the same motion the conversation's
    shimmer uses. Decoration only — the state word carries the information. */
-.shb-dg-bar[data-running="true"]::after{content:'';position:absolute;top:0;bottom:0;left:0;width:100%;background-image:linear-gradient(90deg,transparent 0%,color-mix(in srgb,var(--shb-accent) 20%,transparent) 50%,transparent 100%);transform:translateX(-100%);animation:shb-bar-sweep 1.5s cubic-bezier(.33,0,.67,1) infinite;pointer-events:none}
+.shb-dg-bar[data-running="true"]::after{content:'';position:absolute;top:0;bottom:0;left:0;width:100%;background-image:linear-gradient(90deg,transparent 0%,color-mix(in srgb,var(--shb-accent) 10%,transparent) 50%,transparent 100%);transform:translateX(-100%);animation:shb-bar-sweep 1.5s cubic-bezier(.33,0,.67,1) infinite;pointer-events:none}
 
 /* The legend in the foot strip: what an arrow means. The strip is pinned to the
    bottom, so it stays put while a tall diagram scrolls under it. */
@@ -2642,35 +2696,36 @@ window.__ModuleLoader__.load({
    and type. Only its middle scrolls — a long history never pushes the head or
    the one action out of the window. */
 .shb-pop-layer{position:fixed;z-index:90}
-.shb-pop{display:flex;flex-direction:column;max-height:min(72vh,460px);padding:12px 14px 0;border:1px solid var(--shb-l2);border-radius:8px;background:var(--shb-layer);box-shadow:var(--dsw-shadow-lv3,0 12px 32px rgba(0,0,0,.22));animation:shb-pop-in .14s cubic-bezier(.2,.8,.3,1)}
-.shb-pop-head{flex:none;display:flex;align-items:center;justify-content:space-between;gap:8px;color:var(--shb-ink-3)}
-.shb-pop-head .shb-eyebrow{color:var(--shb-ink-3)}
-.shb-pop-when{flex:none;font:var(--shb-font-meta);font-variant-numeric:tabular-nums}
+.shb-pop{display:flex;flex-direction:column;max-height:min(72vh,460px);padding:12px 14px 0;border:1px solid var(--shb-l2);border-radius:var(--shb-radius,10px);background:var(--shb-base);box-shadow:var(--dsw-shadow-lv3,0 8px 24px rgba(0,0,0,.18));animation:shb-pop-in .14s cubic-bezier(.2,.8,.3,1)}
+.shb-pop-head{flex:none;display:flex;align-items:center;justify-content:space-between;gap:8px;color:var(--shb-ink-2)}
+.shb-pop-head .shb-eyebrow{color:var(--shb-ink-2)}
+.shb-pop-when{flex:none;font:var(--shb-font-meta);font-variant-numeric:tabular-nums;color:var(--shb-ink-3)}
 .shb-pop-title{flex:none;display:flex;align-items:center;gap:7px;min-width:0;margin:4px 0 10px}
-.shb-pop-name{flex:1;min-width:0;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;overflow-wrap:anywhere;font:var(--shb-font-strong)}
+.shb-pop-name{flex:1;min-width:0;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;overflow-wrap:anywhere;font:var(--shb-font-strong);color:var(--shb-ink)}
 .shb-pop-body{flex:1;min-width:0;min-height:0;overflow-x:hidden;overflow-y:auto;overscroll-behavior:contain;padding:8px 0 10px;scrollbar-width:thin}
 .shb-pop-foot{flex:none;padding:10px 0 12px;border-top:1px solid var(--shb-l1)}
-.shb-pop-foot .shb-button{width:100%;height:30px}
+.shb-pop-foot .shb-button{width:100%;height:30px;border-radius:var(--shb-control-radius,8px)}
 .shb-pop .shb-quote{-webkit-line-clamp:3}
 .shb-pop .shb-timeline{padding:0}
 
-.shb-facts{flex:none;display:grid;grid-template-columns:auto 1fr;gap:3px 12px;margin:0;padding-bottom:10px;border-bottom:1px solid var(--shb-l1);font:var(--shb-font-meta)}
-.shb-facts dt{color:var(--shb-ink-3)}
-.shb-facts dd{margin:0;min-width:0;display:flex;flex-direction:column;color:var(--shb-ink-2)}
+.shb-facts{flex:none;display:grid;grid-template-columns:auto 1fr;gap:3px 12px;margin:0;padding:8px 10px;border:1px solid var(--shb-l1);border-radius:var(--shb-control-radius,8px);background:var(--shb-surface,var(--shb-layer));font:var(--shb-font-meta)}
+.shb-facts dt{color:var(--shb-ink-2)}
+.shb-facts dd{margin:0;min-width:0;display:flex;flex-direction:column;color:var(--shb-ink);overflow-wrap:anywhere}
 .shb-facts dd.shb-id-row{flex-direction:row;align-items:center;flex-wrap:wrap;gap:2px 8px}
-.shb-link{display:inline-flex;align-items:center;gap:3px;padding:0;border:0;background:transparent;color:var(--shb-ink-2);font:var(--shb-font-meta);cursor:pointer}
-.shb-link:hover{color:var(--shb-ink);text-decoration:underline}
+.shb-link{display:inline-flex;align-items:center;gap:3px;padding:2px 5px;border:1px solid var(--shb-l2);border-radius:var(--shb-control-radius,8px);background:var(--shb-base);color:var(--shb-ink-2);font:var(--shb-font-meta);cursor:pointer}
+.shb-link:hover{background:var(--shb-hover);color:var(--shb-ink)}
 .shb-section{margin-top:16px}
 .shb-pop-body>.shb-section:first-child{margin-top:2px}
-.shb-section h3{margin:0 0 8px}
+.shb-section h3{margin:0 0 8px;color:var(--shb-ink)}
 .shb-clamp{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;overflow-wrap:anywhere;margin-top:3px}
 .shb-now{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:6px}
-.shb-now>li{display:flex;flex-direction:column;gap:2px;padding:8px 10px;border:1px solid color-mix(in srgb,var(--shb-tone,transparent) 45%,var(--shb-l2));border-radius:8px}
-.shb-now>li[data-tone="warn"]{background:color-mix(in srgb,var(--shb-warn) 7%,transparent)}
+.shb-now>li{display:flex;flex-direction:column;gap:2px;padding:8px 10px;border:1px solid color-mix(in srgb,var(--shb-tone,var(--shb-ink-3)) 45%,var(--shb-base));border-radius:var(--shb-radius,10px);background:color-mix(in srgb,var(--shb-tone,var(--shb-ink-3)) 5%,var(--shb-base))}
+.shb-now>li[data-tone="warn"]{background:color-mix(in srgb,var(--shb-warn) 5%,var(--shb-base))}
+.shb-now-title{color:var(--shb-ink)}
 .shb-now .shb-quote{margin-top:2px}
 .shb-links{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:8px}
 .shb-links>li{display:flex;align-items:flex-start;gap:10px}
-.shb-link-dir{flex:none;display:flex;align-items:center;justify-content:center;width:24px;height:24px;border-radius:6px;border:1px solid color-mix(in srgb,var(--shb-tone,var(--shb-ink-3)) 36%,var(--shb-l1));color:var(--shb-tone-ink,var(--shb-ink-3))}
+.shb-link-dir{flex:none;display:flex;align-items:center;justify-content:center;width:24px;height:24px;border-radius:var(--shb-control-radius,8px);border:1px solid color-mix(in srgb,var(--shb-tone,var(--shb-ink-3)) 22%,var(--shb-l1));background:var(--shb-surface,var(--shb-layer));color:var(--shb-tone-ink,var(--shb-ink-2))}
 .shb-link-main{flex:1;min-width:0;display:flex;flex-direction:column}
 .shb-link-time{flex:none;line-height:20px}
 
