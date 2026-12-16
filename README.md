@@ -185,7 +185,7 @@ git clone https://github.com/RolandXMR/dsh-session-handoff
 
 Then in DSH: **Plugins → Add plugin → local directory**, and pick the clone. An agent with `plugin_manager` can run `install_bundle` with the absolute directory as `target`.
 
-Requires DSH 0.2.2-rc.5 and later 0.2.x (`engines.dsh` in `package.json`).
+Requires DSH `>=0.2.2-rc.5 <0.3.0`, which includes `0.3.0-rc.3` under DSH's prerelease matching.
 
 ## How it works
 

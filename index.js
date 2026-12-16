@@ -176,8 +176,20 @@ export function apply(ctx, rawConfig) {
   const history = new HandoffHistory(ctx)
   history.install()
   const when = ({ agent }) => agent !== undefined && isTopLevel(agent)
-  for (const definition of createTools(ctx, config, ledger, exchanges)) {
-    ctx.effect(() => ctx.tools.register(definition, { when }), `session-handoff: ${definition.name}`)
+  const definitions = createTools(ctx, config, ledger, exchanges)
+  if (typeof ctx.tools.include === 'function' && typeof ctx.tools.definitions !== 'function') {
+    // The root reads this source for each Agent. The unscoped view advertises
+    // all names to DSH for conflict detection and preset restrictions.
+    const byName = new Map(definitions.map(definition => [definition.name, definition]))
+    const admits = agent => agent === undefined || when({ agent })
+    ctx.effect(() => ctx.tools.include({
+      get: (name, agent) => admits(agent) ? byName.get(name) : undefined,
+      getAll: agent => admits(agent) ? definitions : [],
+    }), 'session-handoff: tool registry')
+  } else {
+    for (const definition of definitions) {
+      ctx.effect(() => ctx.tools.register(definition, { when }), `session-handoff: ${definition.name}`)
+    }
   }
   registerRoutes(ctx, {
     board: body => boardSnapshot(ctx, history, exchanges, { rescan: body.rescan === true }),

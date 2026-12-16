@@ -138,6 +138,23 @@ assert.deepEqual([...tools.keys()].sort(), ['session_command', 'session_create',
 assert.equal(tools.get('session_list').opts.when({ agent: C }), false, 'hidden from subagents')
 assert.equal(tools.get('session_list').opts.when({ agent: A }), true)
 
+let handoffRegistry
+apply({
+  ...ctx,
+  on: () => () => {},
+  tools: {
+    include(source) {
+      handoffRegistry = source
+      return () => {}
+    },
+  },
+})
+assert.deepEqual(handoffRegistry.getAll().map(def => def.name).sort(), [...tools.keys()].sort())
+assert.equal(handoffRegistry.getAll(A).length, tools.size)
+assert.equal(handoffRegistry.get('session_list', A).name, 'session_list')
+assert.deepEqual(handoffRegistry.getAll(C), [], 'new registry hides every tool from subagents')
+assert.equal(handoffRegistry.get('session_list', C), undefined)
+
 // A row value replaces a default only when it has the default's type; numbers must be finite and not negative.
 assert.equal(readConfig({ forwardRequests: false }).forwardRequests, false)
 assert.equal(readConfig({ maxHops: -1 }).maxHops, DEFAULTS.maxHops)
