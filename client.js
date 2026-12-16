@@ -46,7 +46,7 @@ window.__ModuleLoader__.load({
 
     // ==== side-card kit: begin ====================================================
     //
-    // Shared by Artifacts (dsh-session-status), Sessions (dsh-session-handoff),
+    // Shared by Artifacts (dsh-session-artifacts), Sessions (dsh-session-handoff),
     // and Memory (dsh-session-memory): one type scale, softly tinted blocks, controls,
     // activity timeline, and accessible selected/focus/reduced-motion states.
     //
